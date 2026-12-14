@@ -22,23 +22,23 @@ I am writing this as background for QOS and the wider Quanti stack, so the empha
 5. Concurrency models: actors, message passing and shared memory
 6. Scheduling, including randomised and microsecond-scale schedulers
 
-**A note on method.** Every figure below comes from the paper, report or official document cited next to it, and each one was checked against the source for this report. Numbers are quoted with the hardware, workload or caveat the authors gave, because most of them don't transfer. A 1993 cycle count on a 486 and a 2013 cycle count on a Haswell measure different machines, not just different kernels. Where I couldn't find a primary figure for a well-known claim, I left the claim out.
+**A note on method.** The numerical results below come from the cited papers, reports and official documents. I distinguish benchmark results from estimates, and include the workload, hardware or proof scope where it affects how to read the number. A 1993 cycle count on a 486 and a 2013 cycle count on a Haswell measure different machines, not just different kernels. Where I couldn't find a primary figure for a well-known claim, I left the claim out.
 
 ## 1. Microkernel IPC: from Mach to L4
 
-Microkernels move services such as file systems, drivers and networking out of the kernel into user-level servers, so every service request becomes inter-process communication (IPC). That puts IPC on the critical path of everything. By the early 1990s, a one-way message on a typical microkernel cost around 100 µs, which was too slow to build fast systems on, and the trend was to move core services back into the kernel[^1].
+Microkernels can move services such as file systems, drivers and networking into user-level servers. Requests across those boundaries put inter-process communication (IPC) on the critical path. In 1993, Liedtke put a typical short-message transfer at about 100 µs on a 50 MHz processor. That cost was one reason researchers considered moving services back into the kernel[^1].
 
-Jochen Liedtke's 1993 paper turned this around. He redesigned the kernel around IPC and reported gains over Mach ranging from a factor of 22 for 8-byte messages to a factor of 3 for 4 KB messages[^2]. Heiser and Elphinstone's 20-year retrospective tabulates one-way, cross-address-space IPC across L4 kernels[^3]. A few rows show the trend:
+Liedtke's redesign cut short-message IPC to 5 µs. His 1993 paper called the prototype L3 and reported gains over Mach ranging from a factor of 22 for 8-byte messages to a factor of 3 for 4 KB messages[^2]. Heiser and Elphinstone group that early result with original L4 in their 20-year retrospective, which tabulates one-way, cross-address-space IPC across the family[^3]. Here are a few rows:
 
 | Kernel | Year | Processor | Cycles | Time |
 | --- | --- | --- | --- | --- |
-| Original L4 | 1993 | 486 DX50, 50 MHz | 250 | 5.00 µs |
+| Original L4 (then called L3) | 1993 | 486 DX50, 50 MHz | 250 | 5.00 µs |
 | Original L4 | 1997 | Pentium, 160 MHz | 121 | 0.75 µs |
 | Pistachio | 2005 | Itanium 2, 1.5 GHz | 36 | 0.02 µs |
-| seL4 | 2013 | ARM11, 532 MHz | 188 | 0.35 µs |
+| seL4 (unverified fast path) | 2013 | ARM11, 532 MHz | 188 | 0.35 µs |
 | seL4 | 2013 | Core i7 4770 (Haswell), 3.4 GHz | 301 | 0.09 µs |
 
-Two things stand out. First, the cycle count has stayed roughly flat for twenty years while clock rates rose, so absolute IPC cost fell by more than an order of magnitude. Second, the same table records 2,000 cycles for Hazelnut on a Pentium 4, against 273 on a Pentium II[^4], a reminder that the processor can matter as much as the kernel.
+The measured time fell from 5 µs on a 486 to below a microsecond on several later systems, but cycle counts did not follow a steady trend. The full table ranges from 36 cycles for Pistachio on Itanium 2 to 2,000 for Hazelnut on a Pentium 4. Hazelnut took 273 cycles on a Pentium II[^4], so neither clock rate nor kernel design alone explains the differences.
 
 Fast IPC also had to show up in whole-system performance. Härtig et al. ported Linux to run as a user-level server on L4 (L4Linux). On the AIM benchmarks, its maximum throughput was only 5% lower than native Linux, while the penalty was 5 times higher for an in-kernel version of MkLinux on a Mach-derived kernel and 7 times higher for a user-level MkLinux[^5]. The lesson the authors drew is that a conventional OS personality can run efficiently on a microkernel, but only if the microkernel itself is fast.
 
@@ -48,7 +48,7 @@ L4 descendants did reach production. Heiser and Elphinstone report deployments i
 
 ### seL4: the reference point
 
-seL4 is still the reference point for full functional-correctness verification of a general-purpose kernel. The 2009 paper describes a kernel of 8,700 lines of C and 600 lines of assembler, with a proof of 200,000 lines of Isabelle script including framework, libraries and generated proofs[^8].
+seL4 is still the reference point for full functional-correctness verification of a general-purpose kernel. The 2009 paper describes a kernel of 8,700 lines of C and 600 lines of assembler. The C-level proof assumed the correctness of the compiler, assembly, boot code and hardware. The roughly 200,000 lines of Isabelle script include the framework, libraries and generated proofs[^8].
 
 The effort breakdown is unusually candid[^9]:
 
@@ -56,9 +56,9 @@ The effort breakdown is unusually candid[^9]:
 - The proof cost about 20 person-years. Around 9 of those went into reusable frameworks, proof tools, automation and libraries, and the seL4-specific proof took 11 person-years.
 - The authors estimated that verifying a similar new kernel with the same method would take about 6 person-years of proof, or 8 in total with the kernel. They note this is about twice the SLOCCount estimate (4 person-years) for building a comparable kernel the traditional way without proofs.
 
-By 2014 the team was maintaining a verified code base of the order of 10,000 lines of code, with 480,000 lines of Isabelle proofs and specifications[^10]. In other words, the proof keeps growing as the kernel evolves, and the proof is far larger than the code it covers.
+By 2014 the team was maintaining a verified code base of the order of 10,000 lines of code, with 480,000 lines of Isabelle proofs and specifications[^10]. That larger body of proofs also covers stronger guarantees, including security properties and binary correctness for the configuration studied. The change in line count is not a measure of maintenance cost alone.
 
-The 2009 paper also shows how verification and performance interacted early on. The authors measured 224 cycles for one-way IPC on an optimised C fast path, close to hand-written assembly paths of other L4 kernels on ARM, but that fast path was not yet in the verified code base at the time[^11].
+The 2009 paper measured 224 cycles for one-way IPC on an optimised, then-unverified C fast path. The 2014 follow-up reports that verification exposed corner cases. The fixes raised the cost to 259 cycles, and later optimisation brought the verified path down to 227. The 188-cycle ARM11 result in the earlier table is from an unverified version[^11].
 
 ### Concurrency and automation
 
@@ -66,7 +66,7 @@ Later work went in two directions: verifying harder things (concurrency, distrib
 
 **CertiKOS** tackled concurrency. Gu et al. verified mC2, a concurrent kernel written in 6,500 lines of C and x86 assembly that runs on stock multicore x86 and can boot multiple Linux guests. The concurrency proof effort took less than 2 person-years, and the authors describe it as the first proof of functional correctness of a complete, general-purpose concurrent OS kernel with fine-grained locking[^12].
 
-**Hyperkernel** went for automation instead. Nelson et al. redesigned the xv6 teaching kernel's interface so that every system call is finite (no unbounded loops or recursion), which makes it amenable to automated reasoning with an SMT solver. They verified 50 system calls and trap handlers with Z3, and verification finishes in about 15 minutes on an 8-core machine. The price is scope: the prototype is uniprocessor only[^13]. The design leans on exokernel ideas, making user space choose resources explicitly so the kernel only has to check them[^14]. Lattuada et al. note that this style yields very low proof-to-code ratios, citing 0.03:1 for Hyperkernel[^15].
+**Hyperkernel** went for automation instead. Nelson et al. redesigned the xv6 teaching kernel's interface so that every system call is finite (no unbounded loops or recursion), which makes it amenable to automated reasoning with an SMT solver. They verified 50 trap handlers in total, including system calls, with Z3, and verification finishes in about 15 minutes on an 8-core machine. The price is scope: the prototype is uniprocessor only[^13]. The design leans on exokernel ideas, making user space choose resources explicitly so the kernel only has to check them[^14]. Lattuada et al. note that this style yields very low proof-to-code ratios, citing 0.03:1 for Hyperkernel[^15].
 
 **IronFleet** applied the same automated-verifier approach (Dafny on Z3) to distributed systems: a Paxos-based replicated state machine (IronRSL) and a sharded key-value store (IronKV), with both safety and liveness proofs[^16]. The effort figures[^17]:
 
@@ -78,23 +78,23 @@ Later work went in two directions: verifying harder things (concurrency, distrib
 
 ### The Rust generation: Verus and Atmosphere
 
-**Verus** brings SMT-based verification to Rust. Its SOSP 2024 evaluation spans distributed systems, an OS page table, a NUMA-aware replication library, a crash-safe storage system and a concurrent memory allocator, together comprising 6.1K lines of implementation and 31K lines of proof. The authors report that Verus verifies code 3–61× faster than the state of the art[^18].
+**Verus** brings SMT-based verification to Rust. Its SOSP 2024 evaluation spans distributed systems, an OS page table, a NUMA-aware replication library, a crash-safe storage system and a concurrent memory allocator, together comprising 6.1K lines of implementation and 31K lines of proof. On its comparison benchmarks the paper reports verification times 3–61× faster than the tools it tested against[^18].
 
-**Atmosphere** is a verified kernel built with Verus. Its authors report that developing and verifying 6K lines of executable code took less than 2.5 person-years, of which 1.5 went on verification and one on unverified parts of the system. The average proof-to-code ratio is 3.32:1, and verification completes in less than 20 seconds on a modern laptop[^19].
+**Atmosphere** is a verified kernel built with Verus. Its authors report that developing and verifying 6K lines of executable code took less than 2.5 person-years, of which about 1.5 went into developing the verified parts and about one into the unverified parts. The average proof-to-code ratio is 3.32:1, and verification completes in less than 20 seconds on a modern laptop[^19].
 
 ### What the numbers say
 
-Put next to each other, these projects show the cost of verified systems code falling steadily:
+Several later projects report lower effort than the original seL4 proof. The figures compare different kinds of work, not the price of proving the same kernel over time:
 
 | System | Year | Verified code | Effort | Proof : code |
 | --- | --- | --- | --- | --- |
-| seL4 | 2009 | 8,700 C + 600 asm | 11 py seL4-specific (+9 py tools) | 200K lines Isabelle total |
+| seL4 | 2009 | 8,700 lines of C (assembly assumed) | 11 py seL4-specific (+9 py tools) | 200K lines Isabelle total |
 | IronFleet | 2015 | two distributed systems | about 3.7 py | 3.6 : 1 |
 | CertiKOS mC2 | 2016 | 6,500 C + asm | less than 2 py (concurrency) | (not reported as a ratio) |
-| Hyperkernel | 2017 | 50 syscalls and handlers | not reported here | 0.03 : 1, as cited by Verus |
+| Hyperkernel | 2017 | 50 trap handlers total | not comparable | 0.03 : 1, as cited by Verus |
 | Atmosphere | 2025 | 6K lines Rust | less than 2.5 py total | 3.32 : 1 |
 
-These figures are not directly comparable: the systems differ in what was proved (full functional correctness, refinement of a high-level spec, safety and liveness), what is trusted (compilers, solvers, hardware models), and how effort was counted. Still, the direction is clear. Most of the drop comes from three places: reusable tooling, so the 9 person-years seL4 spent on frameworks don't have to be paid again; solver automation; and, in the Hyperkernel case, designing the interface so that it can be verified automatically.
+The seL4 row counts kernel-specific proof work separately from tools; CertiKOS counts the work to support concurrency; IronFleet and Atmosphere report broader project effort. The proof guarantees and trusted components differ too. Reusable tools, solver automation and interfaces designed for verification all helped in individual projects, but the table cannot tell us how much each contributed.
 
 ## 3. Exokernels, library OSes and unikernels
 
@@ -104,13 +104,13 @@ The exokernel argument is that a kernel should only multiplex hardware securely 
 - Application-level virtual memory and IPC were 5 to 40 times faster than Ultrix's kernel primitives.
 - Compared with state-of-the-art implementations from the literature, the prototype was at least five times faster at exception dispatch and IPC.
 
-The follow-up on the Xok exokernel answered the obvious objection about real applications. Most unmodified UNIX applications performed comparably on Xok/ExOS and on FreeBSD or OpenBSD, and some ran up to four times faster. Cheetah, an HTTP server with its own file system and TCP implementation tuned for HTTP traffic, ran up to eight times faster than the best UNIX HTTP server the authors measured on the same hardware[^21].
+The follow-up on the Xok exokernel answered the obvious objection about real applications. Most unmodified UNIX applications performed comparably on Xok/ExOS and on FreeBSD or OpenBSD, and some ran up to four times faster. Cheetah, an HTTP server with its own file system and TCP implementation tuned for HTTP traffic, ran up to eight times faster than the best UNIX HTTP server the authors measured on the same hardware, for documents of 1 KB or less[^21].
 
 That last result is the real exokernel lesson: the big wins came from applications that specialised their own stack, not from running ordinary programs on a thinner kernel.
 
-**Unikernels** take the library-OS idea to the cloud. MirageOS compiles an application, its OCaml runtime and the OS libraries it needs into a single-purpose VM image for a standard hypervisor. The authors report an order-of-magnitude reduction in code size without a significant performance penalty. Their DNS server outperformed BIND 9 by 45%, and the appliance image was 200 kB against more than 400 MB for the BIND appliance[^22].
+**Unikernels** take the library-OS idea to the cloud. The MirageOS prototype compiled an application, its OCaml runtime and the OS libraries it needed into a single-purpose Xen VM image. In the DNS benchmark, the initial Mirage implementation served about 40,000 queries per second to BIND 9's 55,000. After memoising responses, Mirage reached about 75,000–80,000 queries per second. The Mirage image was about 200 kB against more than 400 MB for the BIND appliance, but Mirage did not implement all of BIND's features[^22].
 
-**Kernel bypass** is where the idea lives on in production-style systems. Demikernel is a datapath OS that gives applications one interface over different kernel-bypass devices (DPDK, RDMA, SPDK). Its authors report I/O processing latencies of about 50 ns per I/O, with a 17–26% peak-throughput overhead compared with programming the kernel-bypass APIs directly[^23]. Its TCP stack processes an incoming packet and hands it to the waiting coroutine in 53 ns[^24]. Measured end to end, the DPDK-based library OS adds 125 ns per UDP packet and 200 ns per TCP packet, and the RDMA-based one 250 ns per I/O[^25].
+**Kernel bypass** is where the idea lives on in production-style systems. Demikernel is a datapath OS that gives applications one interface over different kernel-bypass devices (DPDK, RDMA, SPDK). Its authors report I/O processing latencies of about 50 ns per I/O, with a 17–26% peak-throughput overhead compared with programming the kernel-bypass APIs directly[^23]. Its TCP stack processes an incoming packet and hands it to the waiting coroutine in 53 ns; that is processing and dispatch, not network round-trip time[^24]. In the echo evaluation, the DPDK-based library OS added an average overhead of 125 ns per UDP packet and 200 ns per TCP packet, and the RDMA-based one 250 ns per I/O[^25].
 
 The through-line from Aegis to Demikernel is consistent: when the application knows its workload, moving policy out of the kernel pays. The cost is generality: each specialised stack has to be written, maintained and secured by someone.
 
@@ -139,9 +139,9 @@ The paper also shows what retrofitting involves: the global namespaces have to b
 
 **CHERI** extends a RISC instruction set, the compiler and the OS with hardware capabilities that replace raw pointers, giving fine-grained memory protection and a basis for in-process compartmentalisation. The 2015 paper, prototyped on a 64-bit FPGA soft core with FreeBSD and LLVM, reports multiple orders of magnitude better scalability than compartmentalisation built on the MMU alone[^32].
 
-The case for hardware memory safety starts from how common memory-safety bugs are: Microsoft's security response centre reports that about 70% of the vulnerabilities Microsoft assigns a CVE each year are memory-safety issues[^33]. Arm, working with the University of Cambridge and SRI International, developed a prototype architecture adapting CHERI; the resulting Morello evaluation board was the main output of the UK's Digital Security by Design programme[^34].
+The case for hardware memory safety starts from how common memory-safety bugs are: Microsoft's Security Response Center reported in 2019 that roughly 70% of the Microsoft vulnerabilities it fixed and assigned a CVE were memory-safety issues[^33]. Arm, working with the University of Cambridge and SRI International, developed a prototype architecture adapting CHERI; the resulting Morello evaluation board was the main output of the UK's Digital Security by Design programme[^34].
 
-The most useful data point for adoption cost is a 2021 study porting an open-source desktop stack (X11, Qt, KDE) to CHERI. The authors measured a 0.026% lines-of-code change rate across about 6 million lines of C and C++ to introduce CHERI memory safety. Reviewing past vulnerabilities, they estimated likely mitigation rates of 91% for X11, 82% for Qt, 43% for KDE and 100% for the other supporting libraries, while noting limitations such as limited dynamic testing[^35].
+The most useful data point for adoption cost is a 2021 study porting an open-source desktop stack (X11, Qt, KDE) to CHERI. Across about 6 million lines of C and C++, the authors changed 0.026% of lines specifically for CHERI, or 0.034% including other porting changes. In a retrospective review of selected vulnerabilities, they estimated likely mitigation rates of 91% for X11, 82% for Qt, 43% for KDE and 100% for the other libraries they studied. The estimates include compartmentalisation as well as memory safety: the KDE figure, for example, relied on compartmentalisation. The study had limited dynamic testing[^35].
 
 Across the software and hardware lines, the experience is the same: capabilities are not inherently slow, and the hard part is the transition. Ambient-authority interfaces and global namespaces have to be found and closed, one at a time.
 
@@ -157,7 +157,7 @@ Two formalisms from the 1970s still frame the debate. Hewitt, Bishop and Steiger
 
 Two research systems pushed message passing down into the OS itself.
 
-**Singularity** ran all code as software-isolated processes (SIPs) written in a type-safe language, with communication over typed channels that transfer ownership of data rather than sharing it. Over 90% of the kernel was written in Sing#, and the garbage collector accounted for 48% of the unsafe code that remained[^39]. Isolation came from the language rather than the MMU, and basic costs were much lower than on the conventional systems the authors compared against. On an AMD Athlon 64 3000+, the authors measured[^40]:
+**Singularity** ran all code as software-isolated processes (SIPs) written in a type-safe language, with communication over typed channels that transfer ownership of data rather than sharing it. Over 90% of the kernel was written in Sing#, and the garbage collector accounted for 48% of the unsafe code that remained[^39]. In the software-only configuration, isolation came from language safety and static checks rather than separate MMU address spaces. The authors also evaluated optional hardware protection domains. Basic costs in the configuration below were lower than on the conventional systems they tested. On an AMD Athlon 64 3000+, the authors measured[^40]:
 
 | Cost in CPU cycles | Singularity | FreeBSD | Linux | Windows |
 | --- | --- | --- | --- | --- |
@@ -166,7 +166,7 @@ Two research systems pushed message passing down into the OS itself.
 | Message ping/pong | 1,040 | 13,300 | 5,800 | 6,340 |
 | Process creation | 388,000 | 1,030,000 | 719,000 | 5,380,000 |
 
-**Barrelfish** asked what an OS for many-core machines should look like and answered with the *multikernel*: treat the machine as a network of independent cores, share nothing at the lowest level, and run OS services as a distributed system that communicates by messages. Its three design principles are explicit inter-core communication, hardware-neutral structure, and replicated rather than shared state[^41]. Its evaluation found performance comparable with a conventional OS on the hardware of the time, with better scaling potential. In a TLB-shootdown case study, a topology-aware multicast protocol could beat highly optimised shootdown mechanisms on commodity OSes[^42].
+**Barrelfish** asked what an OS for many-core machines should look like and answered with the *multikernel*: treat the machine as a network of independent cores, share nothing at the lowest level, and run OS services as a distributed system that communicates by messages. Its three design principles are explicit inter-core communication, hardware-neutral structure, and replicated rather than shared state. On cache-coherent machines, Barrelfish used shared memory to transport the messages; the distinction is between sharing a transport and sharing mutable OS state[^41]. Its evaluation found performance comparable with a conventional OS on the hardware of the time, with better scaling potential. In a TLB-shootdown case study, a topology-aware multicast protocol could beat highly optimised shootdown mechanisms on commodity OSes[^42].
 
 ### Shared memory, done carefully
 
@@ -182,35 +182,35 @@ The practical picture is a hybrid. Production kernels run on shared memory but u
 
 ### Proportional share, randomised and deterministic
 
-**Lottery scheduling** gives each client tickets and allocates each quantum by drawing a random ticket, so clients receive resources in proportion to the tickets they hold[^45]. The analysis is simple: with probability p of winning each of n lotteries, the expected number of wins is np with variance np(1−p), so accuracy improves with the square root of np[^46]. Ticket currencies let groups of clients inflate their own allocations without affecting anyone else[^47].
+**Lottery scheduling** gives each client tickets and allocates each quantum by drawing a random ticket, so clients receive resources in proportion to the tickets they hold[^45]. The analysis is simple: with probability p of winning each of n lotteries, the expected number of wins is np with variance np(1−p). For fixed p, the standard deviation relative to the expected allocation shrinks as 1/√n[^46]. Ticket currencies let groups of clients inflate their own allocations without affecting anyone else[^47].
 
 Experimentally, the observed throughput ratios of two Dhrystone tasks over 60-second runs closely tracked their ticket ratios. The one exception was a run where a 10:1 allocation produced an average of 13.42:1[^48]. A tree-based lottery needs only a random number and lg n additions and comparisons to pick a winner, and the unoptimised prototype's overhead was comparable to Mach's standard timesharing policy[^49].
 
-**Stride scheduling** is the deterministic counterpart from the same authors. For lottery scheduling, a client's expected error after n allocations grows as O(√n). For stride scheduling, the relative error between any pair of clients is never greater than one quantum, regardless of n[^50].
+**Stride scheduling** is the deterministic counterpart from the same authors. For lottery scheduling, a client's expected absolute error after n allocations is O(√n). Stride bounds the error between a pair of clients to one quantum, regardless of n; this is a pairwise bound, not a bound of one quantum against the ideal allocation for every client[^50].
 
-**EEVDF** (Earliest Eligible Virtual Deadline First), from a 1995 technical report by Stoica and Abdel-Wahab[^51], combines proportional share with per-request virtual deadlines. It is now Linux's general-purpose scheduler:
+**EEVDF** (Earliest Eligible Virtual Deadline First), from a 1995 technical report by Stoica and Abdel-Wahab[^51], combines proportional share with per-request virtual deadlines. Linux uses an EEVDF-derived selection policy for its fair scheduling class:
 
 - CFS, which models an "ideal, precise multi-tasking CPU", was merged in Linux 2.6.23[^52].
-- Linux 6.6 (released 29 October 2023) replaced CFS with EEVDF[^53], using a version proposed by Peter Zijlstra in 2023. EEVDF tracks each task's lag, the gap between the CPU time it was owed and what it received[^54].
-- Linux 6.12 completed the transition to EEVDF[^55].
+- Linux 6.6 introduced EEVDF-style task selection in the fair class[^53], following Peter Zijlstra's 2023 proposal. EEVDF tracks each task's lag, the gap between the CPU time it was owed and what it received[^54].
+- Linux 6.12 added delayed dequeue and other EEVDF refinements[^55].
 
-The same 6.12 release added the first pieces of **sched_ext**, which lets a scheduler be written as a set of BPF programs[^56]. The kernel keeps a safety net: the BPF scheduler can be switched on and off at any time, and the default behaviour is restored whenever an error is detected, a runnable task stalls, or the SysRq-S key sequence is pressed[^57]. In effect, scheduling policy is now pluggable, an exokernel-style move inside a monolithic kernel.
+Linux 6.12 also added **sched_ext**, a scheduling class whose policy can be written as a set of BPF programs[^56]. The kernel keeps a safety net: the BPF scheduler can be switched on and off at any time, and the default behaviour is restored whenever an error is detected, a runnable task stalls, or the SysRq-S key sequence is pressed[^57]. In effect, scheduling policy is now pluggable, an exokernel-style move inside a monolithic kernel.
 
 Mature schedulers still have bugs that are hard to see. Lozi et al. found that Linux often broke the basic invariant that ready threads run on idle cores: cores could sit idle for seconds while threads waited in run queues. The bugs caused many-fold slowdowns for synchronisation-heavy scientific applications, 13% higher latency for kernel make, and a 14–23% drop in TPC-H throughput on a widely used commercial database[^58].
 
 ### Randomised load balancing
 
-Randomisation matters even more across machines. In Mitzenmacher's supermarket model, each arriving customer samples d servers at random and joins the shortest queue. Going from d = 1 to d = 2 gives an exponential improvement in expected time in the system, while d = 3 is only a constant factor better than d = 2[^59].
+Randomisation matters even more across machines. In Mitzenmacher's supermarket model, each arriving customer samples d servers at random and joins the shortest queue. As the system approaches saturation, the limiting model gives an exponential improvement in expected time in the system from d = 1 to d = 2; d = 3 improves on d = 2 by only a constant factor[^59].
 
-**Sparrow** applied this to cluster task scheduling, adding batch sampling because plain power-of-two choices leaves tail wait times high for parallel jobs. It was deployed on a 110-machine cluster and performed within 12% of an ideal scheduler[^60].
+**Sparrow** applied this to cluster task scheduling, adding batch sampling because plain power-of-two choices leaves tail wait times high for parallel jobs. On the authors' 110-machine cluster, the median TPC-H query response time was within 12% of their idealised scheduler[^60].
 
 ### Microsecond-scale scheduling
 
-The newest work treats scheduling as a tail-latency problem at microsecond timescales:
+These three systems from 2019–20 treat scheduling as a tail-latency problem at microsecond timescales:
 
-- **Shinjuku** uses virtualisation hardware to make preemption cheap enough to preempt requests as often as every 5 µs, so short requests are not stuck behind long ones. On a RocksDB server handling both point and range queries, it achieved up to 6.6× higher throughput and 88% lower tail latency than IX and ZygOS[^61].
+- **Shinjuku** uses virtualisation hardware to make preemption cheap enough to preempt requests as often as every 5 µs, so short requests are not stuck behind long ones. On a RocksDB server handling 99.5% GET and 0.5% SCAN requests, the authors reported up to 6.6× the throughput and 88% lower tail latency against ZygOS. IX was also tested, but those two figures use ZygOS as the baseline[^61].
 - **Shenango** reallocates cores between applications every 5 µs using a dedicated IOKernel core. It matched the tail latency and throughput of the ZygOS kernel-bypass stack on memcached, while giving unused cycles to batch work instead of spin-polling[^62].
-- **Caladan** replaces resource partitioning with fast core allocation driven by interference signals. Colocating memcached with a garbage-collected best-effort workload, it outperformed the Parties partitioning system by 11,000×, cutting tail latency from 580 ms to 52 µs during shifts in resource usage while keeping CPU utilisation high[^63].
+- **Caladan** replaces resource partitioning with fast core allocation driven by interference signals. Colocating memcached with a garbage-collected best-effort workload, it reduced memcached's 99.9th-percentile latency during garbage collection from 580 ms to 52 µs, about an 11,000× reduction against the tested Parties variant, while keeping CPU utilisation high[^63].
 
 Across thirty years, the pattern is that simple randomised or proportional mechanisms have strong, analysable properties, while the hard engineering is in reacting fast enough and in keeping invariants such as "no idle core while work waits" true in a complex implementation.
 
@@ -218,18 +218,18 @@ Across thirty years, the pattern is that simple randomised or proportional mecha
 
 ### Lessons
 
-1. **Mechanism costs fall, and then design decides.** IPC went from about 100 µs to well under a microsecond[^64], and the cost of verified code fell from tens of person-years to a few[^65][^66]. Once a mechanism is cheap, what matters is whether the system is designed to use it: whether an interface is finite enough to verify, or whether a service boundary can be expressed as messages.
+1. **Mechanism costs matter, and so does design.** Reported short-message IPC fell from about 100 µs to well under a microsecond on later systems[^64]. Some newer verified projects reported less effort than the original seL4 proof, though their scope and accounting differed[^65][^66]. Once a mechanism is cheap, what matters is whether the system is designed to use it: whether an interface is finite enough to verify, or whether a service boundary can be expressed as messages.
 2. **Design for the proof, not after it.** seL4's Haskell prototype, Hyperkernel's finite interface and IronFleet's concurrency containment all changed the system to make proof tractable[^67][^68]. The seL4 authors report that designing for verification repeatedly led to a better overall design[^69].
-3. **Specialisation pays where the workload is known.** Cheetah's 8× and Mirage's 45% came from applications owning their stacks[^70][^71]. General-purpose systems recover some of this by making policy pluggable, as sched_ext does for scheduling[^72].
+3. **Specialisation pays where the workload is known.** Cheetah's specialised stack and Mirage's DNS memoisation show how much workload-specific choices can change a benchmark[^70][^71]. General-purpose systems recover some of this by making policy pluggable, as sched_ext does for scheduling[^72].
 4. **Authority should be explicit.** From KeyKOS to Capsicum to CHERI, the measured costs of capabilities are modest[^73][^74][^75]. The real cost is migrating code that relies on global namespaces and ambient authority.
-5. **Message passing and shared memory converge.** Production kernels use carefully disciplined shared memory such as RCU[^76]. Research kernels built entirely on messages showed competitive performance[^77][^78]. A practical kernel can use messages between components and disciplined sharing within one.
+5. **Message passing and shared memory converge.** Production kernels use carefully disciplined shared memory such as RCU[^76]. Research kernels that used messages as their main interface between components showed competitive performance[^77][^78]. A practical kernel can use messages between components and disciplined sharing within one.
 6. **Randomness is a feature.** Lottery scheduling and power-of-two choices give provable behaviour with very little state[^79][^80]. Deterministic alternatives (stride, EEVDF) improve accuracy, but the randomised versions remain the simplest to distribute.
 
 ### Open questions
 
-- **Verified and fast at once?** seL4's fastest IPC path was not verified when it was first measured[^81], and Hyperkernel was uniprocessor only[^82]. How close can verified multicore kernels get to the fastest unverified ones, and at what proof cost?
+- **Verified and fast at once?** seL4's verified ARM IPC fast path reached 227 cycles, close to the earlier unverified result of 224[^81]. Hyperkernel's verification prototype was uniprocessor only[^82]. What does it cost to keep comparable performance and proof coverage as multicore coordination, isolation and timing guarantees are added?
 - **What is the right trusted base?** Each verification result trusts something: a compiler, a solver, a hardware model. How should a small project choose which of these to trust, and which to verify?
-- **Can capability hardware become the default?** The CHERI desktop study suggests porting is cheap in lines changed[^83], but its evidence is a pilot study, not a long-running deployment.
+- **Can capability hardware become the default?** The CHERI desktop pilot suggests that a port can touch relatively few lines[^83], but there is less evidence about the full cost of testing and maintaining it in production.
 - **Who owns policy?** sched_ext, kernel bypass and library OSes all move policy towards the application. How do we keep global properties such as fairness, isolation and no idle cores while work waits, once policy is spread across many owners?
 - **Microsecond scheduling on commodity kernels.** Shinjuku, Shenango and Caladan rely on dedicated cores, virtualisation tricks or kernel modules. Which of their ideas can a general-purpose kernel adopt?
 
@@ -239,51 +239,51 @@ For QOS, the short version is: keep the kernel interface small and finite enough
 
 ## References
 
-1. <a id="ref-bomberger1992"></a>Alan C. Bomberger, Norman Hardy, A. Peri Frantz, Charles R. Landau, William S. Frantz, Jonathan S. Shapiro and Ann C. Hardy. "The KeyKOS Nanokernel Architecture." *Proceedings of the USENIX Workshop on Micro-kernels and Other Kernel Architectures*, 1992. PDF: [css.csail.mit.edu](https://css.csail.mit.edu/6.858/2014/readings/keykos.pdf)
-2. <a id="ref-ousterhout2019"></a>Amy Ousterhout, Joshua Fried, Jonathan Behrens, Adam Belay and Hari Balakrishnan. "Shenango: Achieving High CPU Efficiency for Latency-sensitive Datacenter Workloads." *16th USENIX Symposium on Networked Systems Design and Implementation (NSDI '19)*, 2019. URL: [usenix.org](https://www.usenix.org/conference/nsdi19/presentation/ousterhout)
-3. <a id="ref-lattuada2024"></a>Andrea Lattuada, Travis Hance, Jay Bosamiya, Matthias Brun, Chanhee Cho, Hayley LeBlanc, Pranav Srinivasan, Reto Achermann, et al. "Verus: A Practical Foundation for Systems Verification." *Proceedings of the 30th ACM Symposium on Operating Systems Principles (SOSP '24)*, 2024, pp. 438–454. DOI: [10.1145/3694715.3695952](https://doi.org/10.1145/3694715.3695952). PDF: [microsoft.com](https://www.microsoft.com/en-us/research/wp-content/uploads/2024/09/Verus.pdf)
-4. <a id="ref-baumann2009"></a>Andrew Baumann, Paul Barham, Pierre-Evariste Dagand, Tim Harris, Rebecca Isaacs, Simon Peter, Timothy Roscoe, Adrian Schüpbach and Akhilesh Singhania. "The Multikernel: A New OS Architecture for Scalable Multicore Systems." *Proceedings of the 22nd ACM Symposium on Operating Systems Principles (SOSP '09)*, 2009, pp. 29–44. DOI: [10.1145/1629575.1629579](https://doi.org/10.1145/1629575.1629579). PDF: [sigops.org](https://sigops.org/s/conferences/sosp/2009/papers/baumann-sosp09.pdf)
-5. <a id="ref-madhavapeddy2013"></a>Anil Madhavapeddy, Richard Mortier, Charalampos Rotsos, David Scott, Balraj Singh, Thomas Gazagnaire, Steven Smith, Steven Hand and Jon Crowcroft. "Unikernels: Library Operating Systems for the Cloud." *Proceedings of the 18th International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS '13)*, 2013, pp. 461–472. DOI: [10.1145/2451116.2451167](https://doi.org/10.1145/2451116.2451167). PDF: [anil.recoil.org](https://anil.recoil.org/papers/2013-asplos-mirage.pdf)
-6. <a id="ref-arm_morello"></a>Arm. "Arm Morello Program." Accessed 14 December 2026. URL: [arm.com](https://www.arm.com/architecture/cpu/morello)
-7. <a id="ref-hoare1978"></a>C. A. R. Hoare. "Communicating Sequential Processes." *Communications of the ACM* 21(8), August 1978, pp. 666–677. DOI: [10.1145/359576.359585](https://doi.org/10.1145/359576.359585)
-8. <a id="ref-waldspurger1994"></a>Carl A. Waldspurger and William E. Weihl. "Lottery Scheduling: Flexible Proportional-Share Resource Management." *Proceedings of the 1st USENIX Symposium on Operating Systems Design and Implementation (OSDI '94)*, 1994. PDF: [usenix.org](https://www.usenix.org/legacy/publications/library/proceedings/osdi/full_papers/waldspurger.pdf)
-9. <a id="ref-waldspurger1995"></a>Carl A. Waldspurger and William E. Weihl. *Stride Scheduling: Deterministic Proportional-Share Resource Management*. Technical Memorandum MIT/LCS/TM-528, MIT Laboratory for Computer Science, June 1995. PDF: [waldspurger.org](https://www.waldspurger.org/carl/papers/stride-mit-tm528.pdf)
-10. <a id="ref-hewitt1973"></a>Carl Hewitt, Peter Bishop and Richard Steiger. "A Universal Modular ACTOR Formalism for Artificial Intelligence." *Proceedings of the 3rd International Joint Conference on Artificial Intelligence (IJCAI '73)*, 1973. URL: [ijcai.org](https://ijcai.org/proceedings/1973/31)
-11. <a id="ref-hawblitzel2015"></a>Chris Hawblitzel, Jon Howell, Manos Kapritsos, Jacob R. Lorch, Bryan Parno, Michael L. Roberts, Srinath Setty and Brian Zill. "IronFleet: Proving Practical Distributed Systems Correct." *Proceedings of the 25th ACM Symposium on Operating Systems Principles (SOSP '15)*, 2015, pp. 1–17. DOI: [10.1145/2815400.2815428](https://doi.org/10.1145/2815400.2815428). PDF: [andrew.cmu.edu](https://www.andrew.cmu.edu/user/bparno/papers/ironfleet.pdf)
-12. <a id="ref-engler1995"></a>Dawson R. Engler, M. Frans Kaashoek and James O'Toole Jr. "Exokernel: An Operating System Architecture for Application-Level Resource Management." *Proceedings of the 15th ACM Symposium on Operating Systems Principles (SOSP '95)*, 1995, pp. 251–266. DOI: [10.1145/224056.224076](https://doi.org/10.1145/224056.224076). PDF: [pdos.csail.mit.edu](https://pdos.csail.mit.edu/6.828/2008/readings/engler95exokernel.pdf)
-13. <a id="ref-fuchsia_handles"></a>Fuchsia project. "Zircon Handles." Fuchsia documentation, accessed 14 December 2026. URL: [fuchsia.dev](https://fuchsia.dev/fuchsia-src/concepts/kernel/handles)
-14. <a id="ref-hunt2007"></a>Galen C. Hunt and James R. Larus. "Singularity: Rethinking the Software Stack." *ACM SIGOPS Operating Systems Review* 41(2), April 2007, pp. 37–49. DOI: [10.1145/1243418.1243424](https://doi.org/10.1145/1243418.1243424). PDF: [microsoft.com](https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/osr2007_rethinkingsoftwarestack.pdf)
-15. <a id="ref-heiser2016"></a>Gernot Heiser and Kevin Elphinstone. "L4 Microkernels: The Lessons from 20 Years of Research and Deployment." *ACM Transactions on Computer Systems* 34(1), Article 1, April 2016. DOI: [10.1145/2893177](https://doi.org/10.1145/2893177). PDF: [trustworthy.systems](https://trustworthy.systems/publications/nicta_full_text/8988.pdf)
-16. <a id="ref-klein2014"></a>Gerwin Klein, June Andronick, Kevin Elphinstone, Toby Murray, Thomas Sewell, Rafal Kolanski and Gernot Heiser. "Comprehensive Formal Verification of an OS Microkernel." *ACM Transactions on Computer Systems* 32(1), February 2014. DOI: [10.1145/2560537](https://doi.org/10.1145/2560537). PDF: [trustworthy.systems](https://www.trustworthy.systems/publications/nicta_full_text/7371.pdf)
-17. <a id="ref-klein2009"></a>Gerwin Klein, Kevin Elphinstone, Gernot Heiser, June Andronick, David Cock, Philip Derrin, Dhammika Elkaduwe, Kai Engelhardt, Rafal Kolanski, Michael Norrish, Thomas Sewell, Harvey Tuch and Simon Winwood. "seL4: Formal Verification of an OS Kernel." *Proceedings of the 22nd ACM Symposium on Operating Systems Principles (SOSP '09)*, 2009, pp. 207–220. DOI: [10.1145/1629575.1629596](https://doi.org/10.1145/1629575.1629596). PDF: [sigops.org](https://www.sigops.org/s/conferences/sosp/2009/papers/klein-sosp09.pdf)
-18. <a id="ref-hartig1997"></a>Hermann Härtig, Michael Hohmuth, Jochen Liedtke, Sebastian Schönberg and Jean Wolter. "The Performance of µ-Kernel-Based Systems." *Proceedings of the 16th ACM Symposium on Operating Systems Principles (SOSP '97)*, 1997, pp. 66–77. DOI: [10.1145/268998.266660](https://doi.org/10.1145/268998.266660). PDF: [os.inf.tu-dresden.de](https://os.inf.tu-dresden.de/papers_ps/sosp97.pdf)
-19. <a id="ref-stoica1995"></a>Ion Stoica and Hussein Abdel-Wahab. *Earliest Eligible Virtual Deadline First: A Flexible and Accurate Mechanism for Proportional Share Resource Allocation*. Technical Report TR-95-22, Department of Computer Science, Old Dominion University, 1995. PDF: [people.eecs.berkeley.edu](https://people.eecs.berkeley.edu/~istoica/papers/eevdf-tr-95.pdf)
-20. <a id="ref-zhang2021"></a>Irene Zhang, Amanda Raybuck, Pratyush Patel, Kirk Olynyk, Jacob Nelson, Omar S. Navarro Leija, Ashlie Martinez, Jing Liu, Anna Kornfeld Simpson, Sujay Jayakar, Pedro Henrique Penna, Max Demoulin, Piali Choudhury and Anirudh Badam. "The Demikernel Datapath OS Architecture for Microsecond-scale Datacenter Systems." *Proceedings of the 28th ACM Symposium on Operating Systems Principles (SOSP '21)*, 2021, pp. 195–211. DOI: [10.1145/3477132.3483569](https://doi.org/10.1145/3477132.3483569). PDF: [irenezhang.net](https://irenezhang.net/papers/demikernel-sosp21.pdf)
-21. <a id="ref-lozi2016"></a>Jean-Pierre Lozi, Baptiste Lepers, Justin Funston, Fabien Gaud, Vivien Quéma and Alexandra Fedorova. "The Linux Scheduler: A Decade of Wasted Cores." *Proceedings of the Eleventh European Conference on Computer Systems (EuroSys '16)*, 2016. DOI: [10.1145/2901318.2901326](https://doi.org/10.1145/2901318.2901326). PDF: [people.ece.ubc.ca](https://people.ece.ubc.ca/sasha/papers/eurosys16-final29.pdf)
-22. <a id="ref-liedtke1993"></a>Jochen Liedtke. "Improving IPC by Kernel Design." *Proceedings of the 14th ACM Symposium on Operating Systems Principles (SOSP '93)*, 1993, pp. 175–188. DOI: [10.1145/168619.168633](https://doi.org/10.1145/168619.168633)
-23. <a id="ref-armstrong2007"></a>Joe Armstrong. "A History of Erlang." *Proceedings of the Third ACM SIGPLAN Conference on History of Programming Languages (HOPL III)*, 2007. DOI: [10.1145/1238844.1238850](https://doi.org/10.1145/1238844.1238850)
-24. <a id="ref-shapiro1999"></a>Jonathan S. Shapiro, Jonathan M. Smith and David J. Farber. "EROS: A Fast Capability System." *Proceedings of the 17th ACM Symposium on Operating Systems Principles (SOSP '99)*, published as *Operating Systems Review* 33(5), 1999, pp. 170–185. DOI: [10.1145/319151.319163](https://doi.org/10.1145/319151.319163). PDF: [sites.cs.ucsb.edu](https://sites.cs.ucsb.edu/~chris/teaching/cs290/doc/eros-sosp99.pdf)
-25. <a id="ref-fried2020"></a>Joshua Fried, Zhenyuan Ruan, Amy Ousterhout and Adam Belay. "Caladan: Mitigating Interference at Microsecond Timescales." *14th USENIX Symposium on Operating Systems Design and Implementation (OSDI '20)*, 2020. URL: [usenix.org](https://www.usenix.org/conference/osdi20/presentation/fried)
-26. <a id="ref-ousterhout2013"></a>Kay Ousterhout, Patrick Wendell, Matei Zaharia and Ion Stoica. "Sparrow: Distributed, Low Latency Scheduling." *Proceedings of the 24th ACM Symposium on Operating Systems Principles (SOSP '13)*, 2013, pp. 69–84. DOI: [10.1145/2517349.2522716](https://doi.org/10.1145/2517349.2522716). PDF: [people.eecs.berkeley.edu](https://people.eecs.berkeley.edu/~matei/papers/2013/sosp_sparrow.pdf)
-27. <a id="ref-kn612"></a>Kernel Newbies. "Linux 6.12." Release summary. URL: [kernelnewbies.org](https://kernelnewbies.org/Linux_6.12)
-28. <a id="ref-kn66"></a>Kernel Newbies. "Linux 6.6." Release summary, 29 October 2023. URL: [kernelnewbies.org](https://kernelnewbies.org/Linux_6.6)
-29. <a id="ref-kaffes2019"></a>Kostis Kaffes, Timothy Chong, Jack Tigar Humphries, Adam Belay, David Mazières and Christos Kozyrakis. "Shinjuku: Preemptive Scheduling for µsecond-scale Tail Latency." *16th USENIX Symposium on Networked Systems Design and Implementation (NSDI '19)*, 2019. URL: [usenix.org](https://www.usenix.org/conference/nsdi19/presentation/kaffes)
-30. <a id="ref-nelson2017"></a>Luke Nelson, Helgi Sigurbjarnarson, Kaiyuan Zhang, Dylan Johnson, James Bornholt, Emina Torlak and Xi Wang. "Hyperkernel: Push-Button Verification of an OS Kernel." *Proceedings of the 26th ACM Symposium on Operating Systems Principles (SOSP '17)*, 2017, pp. 252–269. DOI: [10.1145/3132747.3132748](https://doi.org/10.1145/3132747.3132748). PDF: [unsat.cs.washington.edu](https://unsat.cs.washington.edu/papers/nelson-hyperkernel.pdf)
-31. <a id="ref-kaashoek1997"></a>M. Frans Kaashoek, Dawson R. Engler, Gregory R. Ganger, Héctor M. Briceño, Russell Hunt, David Mazières, Thomas Pinckney, Robert Grimm, John Jannotti and Kenneth Mackenzie. "Application Performance and Flexibility on Exokernel Systems." *Proceedings of the 16th ACM Symposium on Operating Systems Principles (SOSP '97)*, 1997, pp. 52–65. DOI: [10.1145/268998.266644](https://doi.org/10.1145/268998.266644). PDF: [users.ece.cmu.edu](https://users.ece.cmu.edu/~ganger/papers/exo-sosp97/exo-sosp97.pdf)
-32. <a id="ref-herlihy1993"></a>Maurice Herlihy and J. Eliot B. Moss. "Transactional Memory: Architectural Support for Lock-Free Data Structures." *Proceedings of the 20th Annual International Symposium on Computer Architecture (ISCA '93)*, 1993, pp. 289–300. DOI: [10.1145/165123.165164](https://doi.org/10.1145/165123.165164)
-33. <a id="ref-mitzenmacher2001"></a>Michael Mitzenmacher. "The Power of Two Choices in Randomized Load Balancing." *IEEE Transactions on Parallel and Distributed Systems* 12(10), October 2001, pp. 1094–1104. DOI: [10.1109/71.963420](https://doi.org/10.1109/71.963420). PDF: [eecs.harvard.edu](https://www.eecs.harvard.edu/~michaelm/postscripts/tpds2001.pdf)
-34. <a id="ref-msrc2019"></a>MSRC Team. "A Proactive Approach to More Secure Code." Microsoft Security Response Center blog, 16 July 2019. URL: [microsoft.com](https://www.microsoft.com/en-us/msrc/blog/2019/07/a-proactive-approach-to-more-secure-code)
-35. <a id="ref-mckenney2013"></a>Paul E. McKenney, Silas Boyd-Wickizer and Jonathan Walpole. "RCU Usage in the Linux Kernel: One Decade Later." Technical report, 2013. PDF: [rdrop.com](http://www.rdrop.com/~paulmck/techreports/RCUUsage.2013.02.24a.pdf)
-36. <a id="ref-watson2021"></a>Robert N. M. Watson, Ben Laurie and Alex Richardson. *Assessing the Viability of an Open-Source CHERI Desktop Software Ecosystem*. Public final report, version 1, Capabilities Limited, 17 September 2021. PDF: [cl.cam.ac.uk](https://www.cl.cam.ac.uk/research/security/ctsrd/pdfs/20210917-capltd-cheri-desktop-report-version1-FINAL.pdf)
-37. <a id="ref-watson2010"></a>Robert N. M. Watson, Jonathan Anderson, Ben Laurie and Kris Kennaway. "Capsicum: Practical Capabilities for UNIX." *19th USENIX Security Symposium*, 2010. URL: [usenix.org](https://www.usenix.org/conference/usenixsecurity10/capsicum-practical-capabilities-unix). PDF: [usenix.org](https://www.usenix.org/legacy/events/sec10/tech/full_papers/Watson.pdf)
-38. <a id="ref-watson2015"></a>Robert N. M. Watson, Jonathan Woodruff, Peter G. Neumann, Simon W. Moore, Jonathan Anderson, David Chisnall, Nirav Dave, Brooks Davis, Khilan Gudka, Ben Laurie, Steven J. Murdoch, Robert Norton, Michael Roe, Stacey Son and Munraj Vadera. "CHERI: A Hybrid Capability-System Architecture for Scalable Software Compartmentalization." *2015 IEEE Symposium on Security and Privacy*, 2015, pp. 20–37. DOI: [10.1109/SP.2015.9](https://doi.org/10.1109/SP.2015.9). PDF: [ieee-security.org](https://www.ieee-security.org/TC/SP2015/papers-archived/6949a020.pdf)
-39. <a id="ref-gu2016"></a>Ronghui Gu, Zhong Shao, Hao Chen, Xiongnan (Newman) Wu, Jieung Kim, Vilhelm Sjöberg and David Costanzo. "CertiKOS: An Extensible Architecture for Building Certified Concurrent OS Kernels." *12th USENIX Symposium on Operating Systems Design and Implementation (OSDI '16)*, 2016. URL: [usenix.org](https://www.usenix.org/conference/osdi16/technical-sessions/presentation/gu)
-40. <a id="ref-linux_cfs"></a>The Linux Kernel documentation. "CFS Scheduler." Accessed 14 December 2026. URL: [docs.kernel.org](https://docs.kernel.org/scheduler/sched-design-CFS.html)
-41. <a id="ref-linux_eevdf"></a>The Linux Kernel documentation. "EEVDF Scheduler." Accessed 14 December 2026. URL: [docs.kernel.org](https://docs.kernel.org/scheduler/sched-eevdf.html)
-42. <a id="ref-linux_scx"></a>The Linux Kernel documentation. "Extensible Scheduler Class." Accessed 14 December 2026. URL: [docs.kernel.org](https://docs.kernel.org/scheduler/sched-ext.html)
-43. <a id="ref-chen2025"></a>Xiangdong Chen, Zhaofeng Li, Jerry Zhang, Vikram Narayanan and Anton Burtsev. "Atmosphere: Practical Verified Kernels with Rust and Verus." *Proceedings of the 31st ACM Symposium on Operating Systems Principles (SOSP '25)*, 2025. DOI: [10.1145/3731569.3764821](https://doi.org/10.1145/3731569.3764821). PDF: [mars-research.github.io](https://mars-research.github.io/doc/2025-sosp-atmo.pdf)
+1. <a id="ref-bomberger1992"></a>Alan C. Bomberger, Norman Hardy, A. Peri Frantz, Charles R. Landau, William S. Frantz, Jonathan S. Shapiro and Ann C. Hardy. "The KeyKOS Nanokernel Architecture." <em>Proceedings of the USENIX Workshop on Micro-kernels and Other Kernel Architectures</em>, 1992. PDF: <a href="https://css.csail.mit.edu/6.858/2014/readings/keykos.pdf">css.csail.mit.edu</a>
+2. <a id="ref-ousterhout2019"></a>Amy Ousterhout, Joshua Fried, Jonathan Behrens, Adam Belay and Hari Balakrishnan. "Shenango: Achieving High CPU Efficiency for Latency-sensitive Datacenter Workloads." <em>16th USENIX Symposium on Networked Systems Design and Implementation (NSDI '19)</em>, 2019. URL: <a href="https://www.usenix.org/conference/nsdi19/presentation/ousterhout">usenix.org</a>
+3. <a id="ref-lattuada2024"></a>Andrea Lattuada, Travis Hance, Jay Bosamiya, Matthias Brun, Chanhee Cho, Hayley LeBlanc, Pranav Srinivasan, Reto Achermann, et al. "Verus: A Practical Foundation for Systems Verification." <em>Proceedings of the 30th ACM Symposium on Operating Systems Principles (SOSP '24)</em>, 2024, pp. 438–454. DOI: <a href="https://doi.org/10.1145/3694715.3695952">10.1145/3694715.3695952</a>. PDF: <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2024/09/Verus.pdf">microsoft.com</a>
+4. <a id="ref-baumann2009"></a>Andrew Baumann, Paul Barham, Pierre-Evariste Dagand, Tim Harris, Rebecca Isaacs, Simon Peter, Timothy Roscoe, Adrian Schüpbach and Akhilesh Singhania. "The Multikernel: A New OS Architecture for Scalable Multicore Systems." <em>Proceedings of the 22nd ACM Symposium on Operating Systems Principles (SOSP '09)</em>, 2009, pp. 29–44. DOI: <a href="https://doi.org/10.1145/1629575.1629579">10.1145/1629575.1629579</a>. PDF: <a href="https://sigops.org/s/conferences/sosp/2009/papers/baumann-sosp09.pdf">sigops.org</a>
+5. <a id="ref-madhavapeddy2013"></a>Anil Madhavapeddy, Richard Mortier, Charalampos Rotsos, David Scott, Balraj Singh, Thomas Gazagnaire, Steven Smith, Steven Hand and Jon Crowcroft. "Unikernels: Library Operating Systems for the Cloud." <em>Proceedings of the 18th International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS '13)</em>, 2013, pp. 461–472. DOI: <a href="https://doi.org/10.1145/2451116.2451167">10.1145/2451116.2451167</a>. PDF: <a href="https://anil.recoil.org/papers/2013-asplos-mirage.pdf">anil.recoil.org</a>
+6. <a id="ref-arm_morello"></a>Arm. "Arm Morello Program." Accessed 14 December 2026. URL: <a href="https://www.arm.com/architecture/cpu/morello">arm.com</a>
+7. <a id="ref-hoare1978"></a>C. A. R. Hoare. "Communicating Sequential Processes." <em>Communications of the ACM</em> 21(8), August 1978, pp. 666–677. DOI: <a href="https://doi.org/10.1145/359576.359585">10.1145/359576.359585</a>
+8. <a id="ref-waldspurger1994"></a>Carl A. Waldspurger and William E. Weihl. "Lottery Scheduling: Flexible Proportional-Share Resource Management." <em>Proceedings of the 1st USENIX Symposium on Operating Systems Design and Implementation (OSDI '94)</em>, 1994. PDF: <a href="https://www.usenix.org/legacy/publications/library/proceedings/osdi/full_papers/waldspurger.pdf">usenix.org</a>
+9. <a id="ref-waldspurger1995"></a>Carl A. Waldspurger and William E. Weihl. <em>Stride Scheduling: Deterministic Proportional-Share Resource Management</em>. Technical Memorandum MIT/LCS/TM-528, MIT Laboratory for Computer Science, June 1995. PDF: <a href="https://www.waldspurger.org/carl/papers/stride-mit-tm528.pdf">waldspurger.org</a>
+10. <a id="ref-hewitt1973"></a>Carl Hewitt, Peter Bishop and Richard Steiger. "A Universal Modular ACTOR Formalism for Artificial Intelligence." <em>Proceedings of the 3rd International Joint Conference on Artificial Intelligence (IJCAI '73)</em>, 1973. URL: <a href="https://ijcai.org/proceedings/1973/31">ijcai.org</a>
+11. <a id="ref-hawblitzel2015"></a>Chris Hawblitzel, Jon Howell, Manos Kapritsos, Jacob R. Lorch, Bryan Parno, Michael L. Roberts, Srinath Setty and Brian Zill. "IronFleet: Proving Practical Distributed Systems Correct." <em>Proceedings of the 25th ACM Symposium on Operating Systems Principles (SOSP '15)</em>, 2015, pp. 1–17. DOI: <a href="https://doi.org/10.1145/2815400.2815428">10.1145/2815400.2815428</a>. PDF: <a href="https://www.andrew.cmu.edu/user/bparno/papers/ironfleet.pdf">andrew.cmu.edu</a>
+12. <a id="ref-engler1995"></a>Dawson R. Engler, M. Frans Kaashoek and James O'Toole Jr. "Exokernel: An Operating System Architecture for Application-Level Resource Management." <em>Proceedings of the 15th ACM Symposium on Operating Systems Principles (SOSP '95)</em>, 1995, pp. 251–266. DOI: <a href="https://doi.org/10.1145/224056.224076">10.1145/224056.224076</a>. PDF: <a href="https://pdos.csail.mit.edu/6.828/2008/readings/engler95exokernel.pdf">pdos.csail.mit.edu</a>
+13. <a id="ref-fuchsia_handles"></a>Fuchsia project. "Zircon Handles." Fuchsia documentation, accessed 14 December 2026. URL: <a href="https://fuchsia.dev/fuchsia-src/concepts/kernel/handles">fuchsia.dev</a>
+14. <a id="ref-hunt2007"></a>Galen C. Hunt and James R. Larus. "Singularity: Rethinking the Software Stack." <em>ACM SIGOPS Operating Systems Review</em> 41(2), April 2007, pp. 37–49. DOI: <a href="https://doi.org/10.1145/1243418.1243424">10.1145/1243418.1243424</a>. PDF: <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/osr2007_rethinkingsoftwarestack.pdf">microsoft.com</a>
+15. <a id="ref-heiser2016"></a>Gernot Heiser and Kevin Elphinstone. "L4 Microkernels: The Lessons from 20 Years of Research and Deployment." <em>ACM Transactions on Computer Systems</em> 34(1), Article 1, April 2016. DOI: <a href="https://doi.org/10.1145/2893177">10.1145/2893177</a>. PDF: <a href="https://trustworthy.systems/publications/nicta_full_text/8988.pdf">trustworthy.systems</a>
+16. <a id="ref-klein2014"></a>Gerwin Klein, June Andronick, Kevin Elphinstone, Toby Murray, Thomas Sewell, Rafal Kolanski and Gernot Heiser. "Comprehensive Formal Verification of an OS Microkernel." <em>ACM Transactions on Computer Systems</em> 32(1), February 2014. DOI: <a href="https://doi.org/10.1145/2560537">10.1145/2560537</a>. PDF: <a href="https://www.sel4.systems/Research/pdfs/comprehensive-formal-verification-os-microkernel.pdf">seL4 Foundation</a>
+17. <a id="ref-klein2009"></a>Gerwin Klein, Kevin Elphinstone, Gernot Heiser, June Andronick, David Cock, Philip Derrin, Dhammika Elkaduwe, Kai Engelhardt, Rafal Kolanski, Michael Norrish, Thomas Sewell, Harvey Tuch and Simon Winwood. "seL4: Formal Verification of an OS Kernel." <em>Proceedings of the 22nd ACM Symposium on Operating Systems Principles (SOSP '09)</em>, 2009, pp. 207–220. DOI: <a href="https://doi.org/10.1145/1629575.1629596">10.1145/1629575.1629596</a>. PDF: <a href="https://www.doclsf.de/papers/sosp09.pdf">author copy</a>
+18. <a id="ref-hartig1997"></a>Hermann Härtig, Michael Hohmuth, Jochen Liedtke, Sebastian Schönberg and Jean Wolter. "The Performance of µ-Kernel-Based Systems." <em>Proceedings of the 16th ACM Symposium on Operating Systems Principles (SOSP '97)</em>, 1997, pp. 66–77. DOI: <a href="https://doi.org/10.1145/268998.266660">10.1145/268998.266660</a>. PDF: <a href="https://os.inf.tu-dresden.de/papers_ps/sosp97.pdf">os.inf.tu-dresden.de</a>
+19. <a id="ref-stoica1995"></a>Ion Stoica and Hussein Abdel-Wahab. <em>Earliest Eligible Virtual Deadline First: A Flexible and Accurate Mechanism for Proportional Share Resource Allocation</em>. Technical Report TR-95-22, Department of Computer Science, Old Dominion University, 1995. PDF: <a href="https://people.eecs.berkeley.edu/~istoica/papers/eevdf-tr-95.pdf">people.eecs.berkeley.edu</a>
+20. <a id="ref-zhang2021"></a>Irene Zhang, Amanda Raybuck, Pratyush Patel, Kirk Olynyk, Jacob Nelson, Omar S. Navarro Leija, Ashlie Martinez, Jing Liu, Anna Kornfeld Simpson, Sujay Jayakar, Pedro Henrique Penna, Max Demoulin, Piali Choudhury and Anirudh Badam. "The Demikernel Datapath OS Architecture for Microsecond-scale Datacenter Systems." <em>Proceedings of the 28th ACM Symposium on Operating Systems Principles (SOSP '21)</em>, 2021, pp. 195–211. DOI: <a href="https://doi.org/10.1145/3477132.3483569">10.1145/3477132.3483569</a>. PDF: <a href="https://irenezhang.net/papers/demikernel-sosp21.pdf">irenezhang.net</a>
+21. <a id="ref-lozi2016"></a>Jean-Pierre Lozi, Baptiste Lepers, Justin Funston, Fabien Gaud, Vivien Quéma and Alexandra Fedorova. "The Linux Scheduler: A Decade of Wasted Cores." <em>Proceedings of the Eleventh European Conference on Computer Systems (EuroSys '16)</em>, 2016. DOI: <a href="https://doi.org/10.1145/2901318.2901326">10.1145/2901318.2901326</a>. PDF: <a href="https://people.ece.ubc.ca/sasha/papers/eurosys16-final29.pdf">people.ece.ubc.ca</a>
+22. <a id="ref-liedtke1993"></a>Jochen Liedtke. "Improving IPC by Kernel Design." <em>Proceedings of the 14th ACM Symposium on Operating Systems Principles (SOSP '93)</em>, 1993, pp. 175–188. DOI: <a href="https://doi.org/10.1145/168619.168633">10.1145/168619.168633</a>
+23. <a id="ref-armstrong2007"></a>Joe Armstrong. "A History of Erlang." <em>Proceedings of the Third ACM SIGPLAN Conference on History of Programming Languages (HOPL III)</em>, 2007. DOI: <a href="https://doi.org/10.1145/1238844.1238850">10.1145/1238844.1238850</a>
+24. <a id="ref-shapiro1999"></a>Jonathan S. Shapiro, Jonathan M. Smith and David J. Farber. "EROS: A Fast Capability System." <em>Proceedings of the 17th ACM Symposium on Operating Systems Principles (SOSP '99)</em>, published as <em>Operating Systems Review</em> 33(5), 1999, pp. 170–185. DOI: <a href="https://doi.org/10.1145/319151.319163">10.1145/319151.319163</a>. PDF: <a href="https://sites.cs.ucsb.edu/~chris/teaching/cs290/doc/eros-sosp99.pdf">sites.cs.ucsb.edu</a>
+25. <a id="ref-fried2020"></a>Joshua Fried, Zhenyuan Ruan, Amy Ousterhout and Adam Belay. "Caladan: Mitigating Interference at Microsecond Timescales." <em>14th USENIX Symposium on Operating Systems Design and Implementation (OSDI '20)</em>, 2020. URL: <a href="https://www.usenix.org/conference/osdi20/presentation/fried">usenix.org</a>
+26. <a id="ref-ousterhout2013"></a>Kay Ousterhout, Patrick Wendell, Matei Zaharia and Ion Stoica. "Sparrow: Distributed, Low Latency Scheduling." <em>Proceedings of the 24th ACM Symposium on Operating Systems Principles (SOSP '13)</em>, 2013, pp. 69–84. DOI: <a href="https://doi.org/10.1145/2517349.2522716">10.1145/2517349.2522716</a>. PDF: <a href="https://people.eecs.berkeley.edu/~matei/papers/2013/sosp_sparrow.pdf">people.eecs.berkeley.edu</a>
+27. <a id="ref-kn612"></a>Ingo Molnar. "Scheduler changes for v6.12." Linux kernel mailing list, 19 September 2024. URL: <a href="https://lkml.iu.edu/2409.2/03239.html">LKML archive</a>
+28. <a id="ref-kn66"></a>Peter Zijlstra. "sched/fair: Implement an EEVDF-like scheduling policy." Linux kernel commit <code>147f3efaa241</code>, merged for Linux 6.6. URL: <a href="https://github.com/torvalds/linux/commit/147f3efaa241">upstream Linux repository</a>
+29. <a id="ref-kaffes2019"></a>Kostis Kaffes, Timothy Chong, Jack Tigar Humphries, Adam Belay, David Mazières and Christos Kozyrakis. "Shinjuku: Preemptive Scheduling for µsecond-scale Tail Latency." <em>16th USENIX Symposium on Networked Systems Design and Implementation (NSDI '19)</em>, 2019. URL: <a href="https://www.usenix.org/conference/nsdi19/presentation/kaffes">usenix.org</a>
+30. <a id="ref-nelson2017"></a>Luke Nelson, Helgi Sigurbjarnarson, Kaiyuan Zhang, Dylan Johnson, James Bornholt, Emina Torlak and Xi Wang. "Hyperkernel: Push-Button Verification of an OS Kernel." <em>Proceedings of the 26th ACM Symposium on Operating Systems Principles (SOSP '17)</em>, 2017, pp. 252–269. DOI: <a href="https://doi.org/10.1145/3132747.3132748">10.1145/3132747.3132748</a>. PDF: <a href="https://unsat.cs.washington.edu/papers/nelson-hyperkernel.pdf">unsat.cs.washington.edu</a>
+31. <a id="ref-kaashoek1997"></a>M. Frans Kaashoek, Dawson R. Engler, Gregory R. Ganger, Héctor M. Briceño, Russell Hunt, David Mazières, Thomas Pinckney, Robert Grimm, John Jannotti and Kenneth Mackenzie. "Application Performance and Flexibility on Exokernel Systems." <em>Proceedings of the 16th ACM Symposium on Operating Systems Principles (SOSP '97)</em>, 1997, pp. 52–65. DOI: <a href="https://doi.org/10.1145/268998.266644">10.1145/268998.266644</a>. PDF: <a href="https://users.ece.cmu.edu/~ganger/papers/exo-sosp97/exo-sosp97.pdf">users.ece.cmu.edu</a>
+32. <a id="ref-herlihy1993"></a>Maurice Herlihy and J. Eliot B. Moss. "Transactional Memory: Architectural Support for Lock-Free Data Structures." <em>Proceedings of the 20th Annual International Symposium on Computer Architecture (ISCA '93)</em>, 1993, pp. 289–300. DOI: <a href="https://doi.org/10.1145/165123.165164">10.1145/165123.165164</a>
+33. <a id="ref-mitzenmacher2001"></a>Michael Mitzenmacher. "The Power of Two Choices in Randomized Load Balancing." <em>IEEE Transactions on Parallel and Distributed Systems</em> 12(10), October 2001, pp. 1094–1104. DOI: <a href="https://doi.org/10.1109/71.963420">10.1109/71.963420</a>. PDF: <a href="https://www.eecs.harvard.edu/~michaelm/postscripts/tpds2001.pdf">eecs.harvard.edu</a>
+34. <a id="ref-msrc2019"></a>MSRC Team. "A Proactive Approach to More Secure Code." Microsoft Security Response Center blog, 16 July 2019. URL: <a href="https://www.microsoft.com/en-us/msrc/blog/2019/07/a-proactive-approach-to-more-secure-code">microsoft.com</a>
+35. <a id="ref-mckenney2013"></a>Paul E. McKenney, Silas Boyd-Wickizer and Jonathan Walpole. "RCU Usage in the Linux Kernel: One Decade Later." Technical report, 2013. PDF: <a href="http://www.rdrop.com/~paulmck/techreports/RCUUsage.2013.02.24a.pdf">rdrop.com</a>
+36. <a id="ref-watson2021"></a>Robert N. M. Watson, Ben Laurie and Alex Richardson. <em>Assessing the Viability of an Open-Source CHERI Desktop Software Ecosystem</em>. Public final report, version 1, Capabilities Limited, 17 September 2021. PDF: <a href="https://www.cl.cam.ac.uk/research/security/ctsrd/pdfs/20210917-capltd-cheri-desktop-report-version1-FINAL.pdf">cl.cam.ac.uk</a>
+37. <a id="ref-watson2010"></a>Robert N. M. Watson, Jonathan Anderson, Ben Laurie and Kris Kennaway. "Capsicum: Practical Capabilities for UNIX." <em>19th USENIX Security Symposium</em>, 2010. URL: <a href="https://www.usenix.org/conference/usenixsecurity10/capsicum-practical-capabilities-unix">usenix.org</a>. PDF: <a href="https://www.usenix.org/legacy/events/sec10/tech/full_papers/Watson.pdf">usenix.org</a>
+38. <a id="ref-watson2015"></a>Robert N. M. Watson, Jonathan Woodruff, Peter G. Neumann, Simon W. Moore, Jonathan Anderson, David Chisnall, Nirav Dave, Brooks Davis, Khilan Gudka, Ben Laurie, Steven J. Murdoch, Robert Norton, Michael Roe, Stacey Son and Munraj Vadera. "CHERI: A Hybrid Capability-System Architecture for Scalable Software Compartmentalization." <em>2015 IEEE Symposium on Security and Privacy</em>, 2015, pp. 20–37. DOI: <a href="https://doi.org/10.1109/SP.2015.9">10.1109/SP.2015.9</a>. PDF: <a href="https://www.ieee-security.org/TC/SP2015/papers-archived/6949a020.pdf">ieee-security.org</a>
+39. <a id="ref-gu2016"></a>Ronghui Gu, Zhong Shao, Hao Chen, Xiongnan (Newman) Wu, Jieung Kim, Vilhelm Sjöberg and David Costanzo. "CertiKOS: An Extensible Architecture for Building Certified Concurrent OS Kernels." <em>12th USENIX Symposium on Operating Systems Design and Implementation (OSDI '16)</em>, 2016. URL: <a href="https://www.usenix.org/conference/osdi16/technical-sessions/presentation/gu">usenix.org</a>
+40. <a id="ref-linux_cfs"></a>The Linux Kernel documentation. "CFS Scheduler." Accessed 14 December 2026. URL: <a href="https://docs.kernel.org/scheduler/sched-design-CFS.html">docs.kernel.org</a>
+41. <a id="ref-linux_eevdf"></a>The Linux Kernel documentation. "EEVDF Scheduler." Accessed 14 December 2026. URL: <a href="https://docs.kernel.org/scheduler/sched-eevdf.html">docs.kernel.org</a>
+42. <a id="ref-linux_scx"></a>The Linux Kernel documentation. "Extensible Scheduler Class." Accessed 14 December 2026. URL: <a href="https://docs.kernel.org/scheduler/sched-ext.html">docs.kernel.org</a>
+43. <a id="ref-chen2025"></a>Xiangdong Chen, Zhaofeng Li, Jerry Zhang, Vikram Narayanan and Anton Burtsev. "Atmosphere: Practical Verified Kernels with Rust and Verus." <em>Proceedings of the 31st ACM Symposium on Operating Systems Principles (SOSP '25)</em>, 2025. DOI: <a href="https://doi.org/10.1145/3731569.3764821">10.1145/3731569.3764821</a>. PDF: <a href="https://mars-research.github.io/doc/2025-sosp-atmo.pdf">mars-research.github.io</a>
 
-[^1]: [Heiser and Elphinstone (2016)](#ref-heiser2016), §1.
+[^1]: [Liedtke (1993)](#ref-liedtke1993), abstract; [Heiser and Elphinstone (2016)](#ref-heiser2016), §§1 and 2.1.
 [^2]: [Liedtke (1993)](#ref-liedtke1993), abstract.
 [^3]: [Heiser and Elphinstone (2016)](#ref-heiser2016), Table I.
 [^4]: [Heiser and Elphinstone (2016)](#ref-heiser2016), Table I.
@@ -293,7 +293,7 @@ For QOS, the short version is: keep the kernel interface small and finite enough
 [^8]: [Klein et al. (2009)](#ref-klein2009), abstract and §5.2.
 [^9]: [Klein et al. (2009)](#ref-klein2009), §5.2.
 [^10]: [Klein et al. (2014)](#ref-klein2014), §1.
-[^11]: [Klein et al. (2009)](#ref-klein2009), §5.1.
+[^11]: [Klein et al. (2009)](#ref-klein2009), §5.1; [Klein et al. (2014)](#ref-klein2014), §7.1.
 [^12]: [Gu et al. (2016)](#ref-gu2016), abstract and §1.
 [^13]: [Nelson et al. (2017)](#ref-nelson2017), abstract and §1.
 [^14]: [Nelson et al. (2017)](#ref-nelson2017), §4.1, "Explicit resource management".
@@ -301,10 +301,10 @@ For QOS, the short version is: keep the kernel interface small and finite enough
 [^16]: [Hawblitzel et al. (2015)](#ref-hawblitzel2015), abstract.
 [^17]: [Hawblitzel et al. (2015)](#ref-hawblitzel2015), §6–7.
 [^18]: [Lattuada et al. (2024)](#ref-lattuada2024), §1.
-[^19]: [Chen et al. (2025)](#ref-chen2025), abstract.
+[^19]: [Chen et al. (2025)](#ref-chen2025), abstract and §§1, 6.3.
 [^20]: [Engler, Kaashoek and O'Toole (1995)](#ref-engler1995), abstract.
-[^21]: [Kaashoek et al. (1997)](#ref-kaashoek1997), abstract and §1.
-[^22]: [Madhavapeddy et al. (2013)](#ref-madhavapeddy2013), abstract and §1.
+[^21]: [Kaashoek et al. (1997)](#ref-kaashoek1997), abstract and §7.3.
+[^22]: [Madhavapeddy et al. (2013)](#ref-madhavapeddy2013), abstract and §4.2.
 [^23]: [Zhang et al. (2021)](#ref-zhang2021), §1.
 [^24]: [Zhang et al. (2021)](#ref-zhang2021), §6.
 [^25]: [Zhang et al. (2021)](#ref-zhang2021), evaluation section.
@@ -322,7 +322,7 @@ For QOS, the short version is: keep the kernel interface small and finite enough
 [^37]: [Hoare (1978)](#ref-hoare1978), abstract.
 [^38]: [Armstrong (2007)](#ref-armstrong2007), pp. 6-12 to 6-13.
 [^39]: [Hunt and Larus (2007)](#ref-hunt2007), §3.
-[^40]: [Hunt and Larus (2007)](#ref-hunt2007), Table 1.
+[^40]: [Hunt and Larus (2007)](#ref-hunt2007), Table 1 and §4.2.
 [^41]: [Baumann et al. (2009)](#ref-baumann2009), abstract and §3.
 [^42]: [Baumann et al. (2009)](#ref-baumann2009), §3.2 and §5.1.
 [^43]: [McKenney, Boyd-Wickizer and Walpole (2013)](#ref-mckenney2013), §1 and Figure 1.
@@ -335,25 +335,25 @@ For QOS, the short version is: keep the kernel interface small and finite enough
 [^50]: [Waldspurger and Weihl (1995)](#ref-waldspurger1995), §2.
 [^51]: [Stoica and Abdel-Wahab (1995)](#ref-stoica1995), title page.
 [^52]: [Linux kernel documentation, "CFS Scheduler"](#ref-linux_cfs), §1.
-[^53]: [Kernel Newbies, "Linux 6.6"](#ref-kn66), summary.
+[^53]: [Zijlstra's upstream fair-scheduler commit](#ref-kn66).
 [^54]: [Linux kernel documentation, "EEVDF Scheduler"](#ref-linux_eevdf), overview.
-[^55]: [Kernel Newbies, "Linux 6.12"](#ref-kn612), §1.2.
-[^56]: [Kernel Newbies, "Linux 6.12"](#ref-kn612), §1.3.
+[^55]: [Linux v6.12 scheduler merge notes](#ref-kn612), EEVDF changes.
+[^56]: [Heo's sched_ext pull request for v6.12](https://lkml.iu.edu/2409.1/07472.html); [Linux v6.12 documentation](https://docs.kernel.org/6.12/scheduler/sched-ext.html).
 [^57]: [Linux kernel documentation, "Extensible Scheduler Class"](#ref-linux_scx), overview.
 [^58]: [Lozi et al. (2016)](#ref-lozi2016), abstract.
-[^59]: [Mitzenmacher (2001)](#ref-mitzenmacher2001), abstract.
+[^59]: [Mitzenmacher (2001)](#ref-mitzenmacher2001), abstract and §2.4.
 [^60]: [Ousterhout et al. (2013)](#ref-ousterhout2013), abstract and §1.
-[^61]: [Kaffes et al. (2019)](#ref-kaffes2019), abstract.
+[^61]: [Kaffes et al. (2019)](#ref-kaffes2019), §4.4 and Figure 8a.
 [^62]: [Ousterhout et al. (2019)](#ref-ousterhout2019), abstract.
-[^63]: [Fried et al. (2020)](#ref-fried2020), abstract.
-[^64]: [Heiser and Elphinstone (2016)](#ref-heiser2016), §1 and Table I.
+[^63]: [Fried et al. (2020)](#ref-fried2020), abstract and §7.1, Figure 5.
+[^64]: [Liedtke (1993)](#ref-liedtke1993), abstract; [Heiser and Elphinstone (2016)](#ref-heiser2016), Table I.
 [^65]: [Klein et al. (2009)](#ref-klein2009), §5.2.
 [^66]: [Chen et al. (2025)](#ref-chen2025), abstract.
 [^67]: [Nelson et al. (2017)](#ref-nelson2017), §1.
 [^68]: [Hawblitzel et al. (2015)](#ref-hawblitzel2015), §3.
 [^69]: [Klein et al. (2009)](#ref-klein2009), §3.
 [^70]: [Kaashoek et al. (1997)](#ref-kaashoek1997), abstract.
-[^71]: [Madhavapeddy et al. (2013)](#ref-madhavapeddy2013), §1.
+[^71]: [Madhavapeddy et al. (2013)](#ref-madhavapeddy2013), §4.2.
 [^72]: [Linux kernel documentation, "Extensible Scheduler Class"](#ref-linux_scx), overview.
 [^73]: [Shapiro, Smith and Farber (1999)](#ref-shapiro1999), abstract.
 [^74]: [Watson et al. (2010)](#ref-watson2010), §1.
@@ -363,6 +363,6 @@ For QOS, the short version is: keep the kernel interface small and finite enough
 [^78]: [Baumann et al. (2009)](#ref-baumann2009), abstract.
 [^79]: [Waldspurger and Weihl (1994)](#ref-waldspurger1994), §2.
 [^80]: [Mitzenmacher (2001)](#ref-mitzenmacher2001), abstract.
-[^81]: [Klein et al. (2009)](#ref-klein2009), §5.1.
+[^81]: [Klein et al. (2009)](#ref-klein2009), §5.1; [Klein et al. (2014)](#ref-klein2014), §7.1.
 [^82]: [Nelson et al. (2017)](#ref-nelson2017), §1.
 [^83]: [Watson, Laurie and Richardson (2021)](#ref-watson2021), abstract.
