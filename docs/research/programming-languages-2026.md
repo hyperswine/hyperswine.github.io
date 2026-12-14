@@ -168,7 +168,7 @@ Inlining is the optimisation that enables most others. In the GHC inliner paper'
 
 Functional languages traditionally use tracing GC, but two recent systems revived reference counting by exploiting purity. **Lean 4's** compiler uses reference counts to reuse memory in place when a value is uniquely referenced, plus borrowed references to skip count updates. On `const_fold`, the benchmarked Lean implementation ran about 5× as fast as OCaml. The paper measures Lean's object-deletion time without the inlined reference-count updates, so it is not directly comparable with OCaml's reported GC time[^61].
 
-**Perceus**, in Koka, emits precise reference-counting instructions and combines them with reuse and specialisation. Its garbage-freedom result applies to cycle-free programs; reference cycles need separate treatment[^62]. On a red-black tree insertion benchmark, purely functional Koka came within 10% of the in-place C++ `std::map`[^63]. The follow-up *fully in-place* (FIP) work uses `fip` to check that a function admits an implementation without allocation or deallocation and with constant stack space when its owned inputs are unshared. The Koka implementation checks uniqueness at run time and can allocate instead when inputs are shared[^64].
+**Perceus**, in Koka, emits precise reference-counting instructions and combines them with reuse and specialisation. Its garbage-freedom result applies to cycle-free programs; reference cycles need separate treatment[^62]. On a red-black tree insertion benchmark, purely functional Koka came within 10% of the in-place C++ `std::map`[^63]. The follow-up *fully in-place* (FIP) work uses `fip` to check a restricted class of functions. In the paper’s calculus, those functions can run without allocation or deallocation and with constant stack space when their owned inputs are unshared. The Koka implementation checks uniqueness at run time and can allocate instead when inputs are shared[^64].
 
 ### Escape analysis and tail calls
 
@@ -226,7 +226,7 @@ The deployment record is less happy:
 - A 2018 microcode update disabled the HLE half of TSX on several later processors. Intel's white paper says a 2021 update would disable TSX by default on affected client parts[^84], and Intel's support note says that IPU 2021.2 and later include a microcode update changing TSX behaviour on the affected processors[^85].
 - Linux's TSX Asynchronous Abort (TAA) mitigation for CVE-2019-11135 defaults to disabling TSX on vulnerable processors where the CPU and microcode support that control[^86].
 
-TSX had serious deployment setbacks, but it was not the only commercial HTM: IBM shipped hardware transactions in POWER8 and zEnterprise EC12[^86]. Haskell and Clojure offer a different design point: a language-level transaction API that does not require hardware support.
+TSX had serious deployment setbacks, but it was not the only commercial HTM: IBM shipped hardware transactions in [POWER8](https://research.ibm.com/publications/transactional-memory-support-in-the-ibm-power8-processor) and [zEnterprise EC12](https://research.ibm.com/publications/the-scalability-of-disjoint-data-structures-on-a-new-hardware-transactional-memory-system). Haskell and Clojure offer a different design point: a language-level transaction API that does not require hardware support.
 
 ## 7. Synthesis
 
@@ -426,7 +426,7 @@ TSX had serious deployment setbacks, but it was not the only commercial HTM: IBM
 
 [^85]: [Intel support article 000059422](#ref-intel000059422), introduction.
 
-[^86]: [Linux kernel TAA documentation](#ref-linuxtaa), “Mitigation control” and “Default mitigations”; IBM Research on [POWER8](https://research.ibm.com/publications/transactional-memory-support-in-the-ibm-power8-processor) and [zEnterprise EC12](https://research.ibm.com/publications/the-scalability-of-disjoint-data-structures-on-a-new-hardware-transactional-memory-system).
+[^86]: [Linux kernel TAA documentation](#ref-linuxtaa), “Mitigation control” and “Default mitigations”.
 
 [^87]: [FP-RISC repository README](https://github.com/hyperswine/fprisc/blob/main/README.md), native AOT and raw-ABI sections; [v1.0 ARC amendment](https://github.com/hyperswine/fprisc/blob/main/docs/2026-11-25-V1-ARC-AMENDMENT.md), §§0–2.
 
