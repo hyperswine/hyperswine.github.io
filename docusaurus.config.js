@@ -4,6 +4,7 @@ const lightCodeTheme = require("prism-react-renderer/themes/github")
 const darkCodeTheme = require("prism-react-renderer/themes/dracula")
 const math = require("remark-math")
 const katex = require("rehype-katex")
+const footnotesBeforeReferences = require("./src/remark/footnotes-before-references")
 
 /** @type {import('@docusaurus/types').Config} */
 const config = {
@@ -47,7 +48,7 @@ const config = {
         docs: {
           sidebarPath: require.resolve("./sidebars.js"),
           remarkPlugins: [math],
-          rehypePlugins: [katex],
+          rehypePlugins: [katex, footnotesBeforeReferences],
         },
         blog: false,
         theme: {
