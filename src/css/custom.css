@@ -42,6 +42,7 @@
 .markdown .footnotes { font-size: 0.9rem; }
 .markdown .footnotes > hr { display: none; }
 .markdown .footnotes li { margin-bottom: 0.35rem; }
+.markdown .footnote-backref { margin-left: 0.3em; text-decoration: none; }
 .markdown sup > a.footnote-ref { text-decoration: none; padding: 0 0.1em; }
 .markdown h2#references + ol li { font-size: 0.9rem; margin-bottom: 0.5rem; padding-left: 0.25rem; }
 .markdown h2#references + ol li:target, .markdown .footnotes li:target { background: var(--ifm-color-emphasis-100); }
