@@ -38,9 +38,9 @@ Calling conventions are a good example. A curried language has to handle a funct
 
 ### Retrofitting a runtime: OCaml
 
-OCaml spent two decades as a single-core runtime, and its retrofit is the best-documented recent case of changing a functional runtime under a large user base. The parallel runtime was designed so that sequential programs would not get slower and would keep their low GC pause times. On the authors' sequential benchmark suite, the two multicore variants were 4.9% and 3.5% slower than stock OCaml on geometric mean, used 54% and 61% less memory, and on the most unresponsive benchmark (menhir.ocamly) cut the maximum pause from 1,125 ms to 689 ms and 635 ms[^5].
+OCaml spent two decades as a single-core runtime, and its retrofit is the best-documented recent case of changing a functional runtime under a large user base. The parallel runtime was designed so that sequential programs would not get slower and would keep their low GC pause times. On the authors' sequential benchmark suite, ConcMinor and ParMinor were 4.9% and 3.5% slower than stock OCaml on geometric mean and used 54% and 61% less peak memory. In `menhir.ocamly`, the worst case for pauses, the maximum was 1,125 ms on stock OCaml, 635 ms on ConcMinor and 689 ms on ParMinor. The stock OCaml 4.10 best-fit allocator matched the multicore variants' peak heap size on that example, so that memory saving was not unique to the multicore runtime[^5].
 
-Effect handlers followed. The OCaml implementation imposes a mean 1% overhead on a macro benchmark suite that does not use effect handlers, and remains compatible with tools that inspect the stack[^6]. Both papers matter less for their exact numbers than for the order of priorities: keep the existing performance profile first, then add capability.
+Effect handlers followed. The effects-enabled prototype was about 1% slower than the stock baseline on the geometric mean of a macrobenchmark suite that did not use effect handlers, and remained compatible with tools that inspect the stack[^6]. That measures the cost of supporting handlers for existing programs, not the cost of using them. Both papers matter less for their exact numbers than for the order of priorities: keep the existing performance profile first, then add capability.
 
 ### What industry reports say
 
@@ -48,7 +48,7 @@ The industrial record is thinner than advocates suggest, but it is real.
 
 - **Jane Street** reported in 2008 that it used OCaml as its primary development language, with over twenty OCaml programmers and hundreds of thousands of lines of code, used for trading systems, research and systems work[^7]. The paper also notes that in all that code there were only a handful of uses of OCaml's object system[^8], which is a useful data point about which features a large team actually reaches for.
 - **Facebook's Sigma**, its anti-abuse rule engine, was rewritten from an in-house language (FXL) into Haskell. Facebook reported that it served more than one million requests per second, ran as much as three times faster than FXL for certain requests, and improved overall throughput by 20% to 30% on a typical workload mix[^9].
-- The **Haxl** library behind Sigma batches and overlaps data fetches automatically. With that automatic concurrency turned off, median request time rose by 51%, and one request that needed 2,793 fetches went from 220 ms to 1.3 s[^10].
+- The **Haxl** library behind Sigma batches and overlaps data fetches automatically. In a sample of 10,000 requests of one common type, turning off automatic concurrency and batching, while leaving caching on, raised median request time by 51%. One request that needed 2,793 fetches went from 220 ms to 1.3 s[^10].
 - **WhatsApp**, running on Erlang, described taking a chat server from about 200,000 simultaneous connections to 1 million after a first round of fixes, then 2 million, and then a peak of 2.8 million connections on one server[^11]. The slides describe repeatedly finding and fixing bottlenecks with OS-level and BEAM lock-counting tools, not changing the programming model. The [OS report](./operating-systems-2026.md#actors-and-csp) covers Erlang's origins at Ericsson.
 
 Two things recur. First, the language was rarely the bottleneck; the runtime and its interaction with the OS were. Second, the most cited wins (Haxl's batching, Sigma's speed-up) came from the language making a whole-program property cheap to express, not from raw code generation.
@@ -67,7 +67,7 @@ Later work applied the same discipline to existing languages:
 
 - **Joe-E** is a subset of Java designed so that security properties can be checked during a security review[^14].
 - **Caja** translated untrusted JavaScript into JavaScript with no free variables. Everything that was originally global became a property of an object supplied by the container, so the host could omit, tame or wrap any API[^15].
-- **Hardened JavaScript** (the successor line, including SES) has three mechanisms: lockdown, compartments and *harden*, which freezes an object and everything reachable from it so it can be shared with several parties[^16].
+- **Hardened JavaScript** (the successor line, including SES) has three mechanisms: lockdown, compartments and *harden*, which freezes an object and the graph reachable through its properties and prototypes. That prevents recipients from tampering with the exposed interface; methods can still act on hidden mutable state[^16].
 - **Newspeak** has no static state and no global namespace; modules are top-level classes and all names are late bound[^17].
 - **Wyvern** built a capability-based module system for authority control, applying least authority to modules[^18].
 - **Austral** presents capability-based security as a defence against supply-chain attacks: code has to be passed a capability explicitly to touch the filesystem, the network or another privileged resource[^19].
@@ -102,7 +102,7 @@ A newer line treats effects as capabilities. In **Effekt**, an effect type says 
 
 ### Refinement and dependent types
 
-**LiquidHaskell** adds refinement types, decided by an SMT solver, to Haskell. Its authors checked 56 modules from real libraries, totalling 11,512 lines of code, with 1,975 lines of specification. Of those, 156 lines were proof annotations and 242 were qualifiers, and checking took 1,336 seconds in total. A size heuristic proved 67% of recursive functions terminating with no annotations[^34].
+**LiquidHaskell** adds refinement types, decided by an SMT solver, to Haskell. Its authors checked 56 modules from real libraries, totalling 11,512 lines of code, with 1,975 lines of specifications, 156 additional lines of annotations and 242 lines of qualifiers. Checking took 1,336 seconds in total. A default size heuristic proved termination without explicit metrics for 67% of the recursive functions studied[^34].
 
 **F\*** shows what refinement types can do for systems code. HACL\*, a verified cryptographic library written in F\* and compiled to C, ran as fast as the fastest pure-C implementations in OpenSSL and libsodium, and between 1.1 and 5.7 times slower than hand-optimised assembly. Its primitives were being integrated into Mozilla's NSS[^35].
 
@@ -118,7 +118,7 @@ CompCert is the strongest single data point for proof-based assurance in a compi
 
 ### Model checking
 
-Model checking explores every state of a model instead of proving a theorem about all inputs.
+Model checking asks whether a model's reachable behaviours satisfy a property. It can explore states explicitly or reason about them symbolically. An exhaustive check can establish the property for the model; a bounded check establishes it only within the chosen bounds. Neither result automatically applies to an implementation the model abstracts away.
 
 - **SPIN** checks models of distributed software, focusing on process interactions, and has been used to find design errors in applications ranging from high-level descriptions of distributed algorithms to detailed code for controlling telephone exchanges[^43].
 - **Alloy** rests on the *small scope hypothesis*: most bugs can be shown with small counterexamples, so exhaustively checking small scopes finds them[^44].
@@ -146,7 +146,7 @@ On the benefit side, Gao, Bird and Barr took public bugs from JavaScript project
 | Model checking designs | TLA+ at AWS | 2–3 weeks to learn | subtle design bugs, some at 35 steps | Newcombe et al. |
 | Proof of a compiler | CompCert (Coq) | 42,000 lines, about 3 person-years | no wrong-code bugs found in verified parts | Leroy; Yang et al. |
 
-The rows are not comparable experiments; they measure different things on different code. Read together, they suggest a rough rule: cost rises steeply as you move down the table, but so does the strength of the guarantee, and the cheapest techniques (types, memory safety, model checking a design) have the best-documented returns at scale.
+The rows measure different kinds of work, on different systems, against different guarantees. Learning a notation in weeks, annotating a library, and proving a compiler are not points on one cost curve. The useful comparison is what each technique can rule out and what it leaves unchecked.
 
 ## 4. Low or zero overhead
 
@@ -166,9 +166,9 @@ Inlining is the optimisation that enables most others. In the GHC inliner paper'
 
 ### Reference counting with reuse: Perceus and FBIP
 
-Functional languages traditionally use tracing GC, but two recent systems revived reference counting by exploiting purity. **Lean 4's** compiler uses reference counts to reuse memory in place when a value is uniquely referenced, plus borrowed references to skip count updates. In its benchmarks, Lean was 5× as fast as OCaml on const_fold, and spent only 17% of runtime deallocating memory against OCaml's 90% in GC[^61].
+Functional languages traditionally use tracing GC, but two recent systems revived reference counting by exploiting purity. **Lean 4's** compiler uses reference counts to reuse memory in place when a value is uniquely referenced, plus borrowed references to skip count updates. On `const_fold`, the benchmarked Lean implementation ran about 5× as fast as OCaml. The paper measures Lean's object-deletion time without the inlined reference-count updates, so it is not directly comparable with OCaml's reported GC time[^61].
 
-**Perceus**, in Koka, emits precise reference-counting instructions and combines them with reuse and specialisation, so that programs are garbage free[^62]. On a red-black tree insertion benchmark, purely functional Koka came within 10% of the in-place C++ std::map[^63]. The follow-up *fully in-place* (FIP) work adds a *fip* keyword: a static check guarantees that the marked function is fully in-place, by confining it to a linear fragment where its parameters and variables are owned and used once[^64].
+**Perceus**, in Koka, emits precise reference-counting instructions and combines them with reuse and specialisation. Its garbage-freedom result applies to cycle-free programs; reference cycles need separate treatment[^62]. On a red-black tree insertion benchmark, purely functional Koka came within 10% of the in-place C++ `std::map`[^63]. The follow-up *fully in-place* (FIP) work uses `fip` to check that a function admits an implementation without allocation or deallocation and with constant stack space when its owned inputs are unshared. The Koka implementation checks uniqueness at run time and can allocate instead when inputs are shared[^64].
 
 ### Escape analysis and tail calls
 
@@ -185,7 +185,7 @@ The overall pattern is that removing overhead usually needs a whole-program or w
 The [OS report](./operating-systems-2026.md#5-concurrency-models) covers the actor model's origins and Erlang. Four later systems show how differently the idea can be implemented:
 
 - **Pony** uses reference capabilities so actors can share immutable or transferred data without copying, and Orca collects each actor's heap independently (section 2). The Orca paper notes that in a purely functional actor language such as Erlang, a collector like this would be trivial, because an implementation can simply copy all exchanged data[^67]. Pony's capabilities exist to avoid that copy.
-- **Orleans** introduced *virtual actors*, which always exist logically and are activated on demand. Virtual actors conceptually exist forever and are activated in memory only as needed. Its directory cache, about 80 bytes per entry, sees hit rates well over 90% in production, and Orleans ran production services on Windows Azure, with Halo 4's presence service as the paper's running example[^68].
+- **Orleans** introduced *virtual actors*, which always exist logically and are activated in memory on demand. Its directory cache used about 80 bytes per entry for a single-activation actor, and the authors saw typical hit rates well over 90% in their production services. Their examples include Halo 4's presence service on Windows Azure[^68].
 - **Akka** provides a typed actor API for Scala and Java[^69].
 - **Swift** made actors a language feature that protects mutable state with static data-race checking. Its design chose *reentrant* actors: when an actor-isolated function suspends, other work can run on the actor, which removes a source of deadlocks at the cost of interleaving[^70].
 
@@ -210,7 +210,7 @@ The other big question is how to write code that waits on I/O. Von Behren, Condi
 
 **Haskell's STM** is the design most people have in mind. Harris, Marlow, Peyton Jones and Herlihy added *retry* (block until something you read changes) and *orElse* (compose alternatives), which made transactions composable in a way locks are not. They used Haskell's type system to give stronger guarantees than conventional TM designs, starting from the problem that a transaction which may be re-run must do nothing irrevocable. In early measurements, a simple STM channel ran within 10% of Concurrent Haskell's MVar-based channel and allocated 50% less heap[^78].
 
-**Clojure's refs** use multiversion concurrency control for snapshot isolation, automatically retry on conflict, and add a *commute* operation for updates that don't need to conflict[^79]. Both languages lean on immutable values: most data is never written, so the transaction log only covers the few mutable cells.
+**Clojure's refs** use multiversion concurrency control for snapshot isolation, automatically retry on conflict, and add a *commute* operation for updates that don't need to conflict[^79]. Both languages favour immutable values. Transactions track accesses to transactional references rather than logging writes to the immutable values themselves; how much they track depends on which references the transaction touches.
 
 ### Research toy, or not?
 
@@ -218,15 +218,15 @@ The performance debate for STM in unmanaged languages was sharp. Cascaval and co
 
 ### Hardware transactional memory
 
-Herlihy and Moss proposed transactional memory as hardware support, as the [OS report notes](./operating-systems-2026.md#shared-memory-done-carefully). Intel shipped it as TSX in its fourth-generation Core processors. An Intel evaluation on HPC workloads reported an average speed-up of 1.41× and a 1.31× average bandwidth improvement for a user-level TCP/IP stack[^82].
+Herlihy and Moss proposed transactional memory as hardware support, as the [OS report notes](./operating-systems-2026.md#shared-memory-done-carefully). Intel shipped it as TSX in its fourth-generation Core processors. In one Intel evaluation, TSX averaged a 1.41× speed-up at eight threads on the HPC workloads after tuning transaction granularity. A separate experiment in the same paper measured a 1.31× average improvement in server-side read bandwidth for a user-level TCP/IP stack over the original Pthreads implementation[^82].
 
 The deployment record is less happy:
 
 - Intel's specification update for the Xeon E3-1200 v3 family lists erratum HSW136, "Software Using Intel TSX May Result in Unpredictable System Behavior", with status No Fix[^83].
 - A 2018 microcode update disabled the HLE half of TSX on several later processors. Intel's white paper says a 2021 update would disable TSX by default on affected client parts[^84], and Intel's support note says that IPU 2021.2 and later include a microcode update changing TSX behaviour on the affected processors[^85].
-- Linux's TSX Asynchronous Abort (TAA) mitigation, for CVE-2019-11135, adds a *tsx=* boot option, and not specifying it is equivalent to tsx=off[^86].
+- Linux's TSX Asynchronous Abort (TAA) mitigation for CVE-2019-11135 defaults to disabling TSX on vulnerable processors where the CPU and microcode support that control[^86].
 
-So the one widely shipped HTM is now off by default on many machines. In practice, transactional memory has survived as a language-level abstraction in Haskell and Clojure, where immutability keeps transactions small, rather than as a general hardware mechanism.
+TSX had serious deployment setbacks, but it was not the only commercial HTM: IBM shipped hardware transactions in POWER8 and zEnterprise EC12[^86]. Haskell and Clojure offer a different design point: a language-level transaction API that does not require hardware support.
 
 ## 7. Synthesis
 
@@ -235,9 +235,9 @@ So the one widely shipped HTM is now off by default on many machines. In practic
 1. **The runtime is where projects win or lose.** OCaml's multicore retrofit, WhatsApp's connection counts and Orca's barrier-free collector all came from runtime work, and each held the existing performance profile as a constraint.
 2. **Make the expensive thing explicit in the IR.** STG, ANF with join points, MLton's first-order SSA and Perceus all start by exposing calls, allocation or ownership in an intermediate language, then optimise that.
 3. **Ownership facts pay twice.** Uniqueness, linearity and Pony's capabilities give safety, and the same facts let the runtime reuse memory (Lean 4, Koka) or skip barriers (Orca).
-4. **Assurance has a cost curve.** Types and memory safety are cheap with large measured returns. Model checking a design takes weeks and finds deep bugs. Full proofs take person-years and give the strongest guarantees.
+4. **Match the technique to the guarantee.** Types rule out particular classes of errors, model checking looks for violations within the model and its scope, and proofs establish stated properties under explicit assumptions. The costs in this survey are examples, not a ranking.
 5. **Boundaries are where overhead hides.** Gradual typing's worst cases, dictionary passing and Haxl's unbatched fetches are all costs paid at a boundary, between typed and untyped code, between modules, or between a program and a remote service.
-6. **Transactions work best on mostly immutable data.** Haskell STM and Clojure refs are the success stories; general-purpose hardware TM is not.
+6. **Transactions depend on what they have to track.** Haskell and Clojure put updates behind explicit transactional references. STM benchmarks still vary with instrumentation and contention, while TSX shows how hardware availability can affect whether a fast path is usable.
 
 ### Open questions
 
@@ -248,9 +248,9 @@ So the one widely shipped HTM is now off by default on many machines. In practic
 
 ### What this means for FP-RISC, Infera and QOS
 
-**FP-RISC** is an ML-family language whose native back end goes through a typed IR to RV32/RV64, AArch64 and x64, and it has experimental automatic ARC for first-order Builtin programs[^87]. The research above suggests three things. First, keep making costs explicit in the typed IR, as STG and MLton do. Second, if ARC grows beyond first-order programs, Perceus and Lean 4 are the closest prior work, and both depend on precise uniqueness information to reuse memory. Third, whole-program monomorphisation is attractive for a compiler that already sees the whole program, but MLton's compile-time and code-size costs should be measured early.
+**FP-RISC** is an ML-family language whose native back end goes through a typed IR to RV32/RV64, AArch64 and x64. The experimental general-purpose `--arc` pass and automatic-ARC Builtin images were removed. The runtime still tracks the lifetimes of heap messages passed between actors[^87]. The research above suggests three things. First, keep making costs explicit in the typed IR, as STG and MLton do. Second, if automatic reuse is revisited for ordinary values, distinguish the compiler's ownership facts from the runtime uniqueness checks used by Lean and Koka. Third, whole-program monomorphisation is attractive for a compiler that already sees the whole program, but MLton's compile-time and code-size costs should be measured early.
 
-**Infera** has declared or inferred modes and determinism, and tabling on by default[^88]. Mode and determinism declarations are a lightweight effect system in the sense of section 3, so they are the natural place to add checking (refinements or capabilities on predicates) without a new layer of annotation.
+**Infera** has declared or inferred modes and determinism. Tabling defaults on for recursive pure predicates without a verified termination measure, subject to eligibility restrictions. Its load-time rules already reject effectful calls from pure predicates[^88]. Modes describe what must be known at a call and what it binds; determinism describes how many answers it can return. Neither is a description of side effects. A finer-grained effect or capability check could build on the existing purity boundary without turning mode declarations into permissions.
 
 **QOS** currently uses cooperative, unenforced isolation, with no MMU or privilege boundary between programs[^89]. Language-based isolation (Singularity in the OS report, and E, Joe-E and Pony here) only works when the language removes ambient authority and the runtime cannot be bypassed. If QOS ever wants language-enforced isolation, the capability lesson from section 2 applies: start from a default of no authority, and pass devices and memory budgets to programs explicitly as capabilities.
 
@@ -264,9 +264,9 @@ So the one widely shipped HTM is now off by default on many machines. In practic
 
 [^4]: [Maurer et al. (2017)](#ref-maurer2017), evaluation tables.
 
-[^5]: [Sivaramakrishnan et al. (2020)](#ref-sivaramakrishnan2020), sequential performance evaluation.
+[^5]: [Sivaramakrishnan et al. (2020)](#ref-sivaramakrishnan2020), §6.1 and Figures 9–10.
 
-[^6]: [Sivaramakrishnan et al. (2021)](#ref-sivaramakrishnan2021), abstract.
+[^6]: [Sivaramakrishnan et al. (2021)](#ref-sivaramakrishnan2021), abstract and §6.1.
 
 [^7]: [Minsky and Weeks (2008)](#ref-minsky2008), abstract.
 
@@ -322,7 +322,7 @@ So the one widely shipped HTM is now off by default on many machines. In practic
 
 [^33]: [Jim et al. (2002)](#ref-jim2002), evaluation.
 
-[^34]: [Vazou, Seidel and Jhala (2014)](#ref-vazou2014), evaluation and Table 1.
+[^34]: [Vazou, Seidel and Jhala (2014)](#ref-vazou2014), §4 and Table 1.
 
 [^35]: [Zinzindohoué et al. (2017)](#ref-zinzindohoue2017), abstract.
 
@@ -376,13 +376,13 @@ So the one widely shipped HTM is now off by default on many machines. In practic
 
 [^60]: [Weeks (2006)](#ref-weeks2006), "Drawbacks".
 
-[^61]: [Ullrich and de Moura (2019)](#ref-ullrich2019), experimental results.
+[^61]: [Ullrich and de Moura (2019)](#ref-ullrich2019), cross-language comparison and Figure 7.
 
-[^62]: [Reinking et al. (2021)](#ref-reinking2021), abstract.
+[^62]: [Reinking et al. (2021)](#ref-reinking2021), abstract and §2.7.4.
 
 [^63]: [Reinking et al. (2021)](#ref-reinking2021), introduction.
 
-[^64]: [Lorenzen, Leijen and Swierstra (2023)](#ref-lorenzen2023), introduction.
+[^64]: [Lorenzen, Leijen and Swierstra (2023)](#ref-lorenzen2023), §1.4 and the FIP calculus.
 
 [^65]: [Choi et al. (1999)](#ref-choi1999), abstract.
 
@@ -390,7 +390,7 @@ So the one widely shipped HTM is now off by default on many machines. In practic
 
 [^67]: [Clebsch et al. (2017)](#ref-clebsch2017), introduction.
 
-[^68]: [Bernstein et al. (2014)](#ref-bernstein2014), abstract, §2 and §4.
+[^68]: [Bernstein et al. (2014)](#ref-bernstein2014), §§1, 2.1, 3.2 and 4.1.
 
 [^69]: [Akka documentation](#ref-akka), introduction.
 
@@ -418,7 +418,7 @@ So the one widely shipped HTM is now off by default on many machines. In practic
 
 [^81]: [Dragojević et al. (2011)](#ref-dragojevic2011), abstract.
 
-[^82]: [Yoo et al. (2013)](#ref-yoo2013), abstract.
+[^82]: [Yoo et al. (2013)](#ref-yoo2013), §5 and §6.2.
 
 [^83]: [Intel, E3-1200 v3 specification update](#ref-intel-e3v3), errata summary table.
 
@@ -426,11 +426,11 @@ So the one widely shipped HTM is now off by default on many machines. In practic
 
 [^85]: [Intel support article 000059422](#ref-intel000059422), introduction.
 
-[^86]: [Linux kernel TAA documentation](#ref-linuxtaa), "Mitigation control".
+[^86]: [Linux kernel TAA documentation](#ref-linuxtaa), “Mitigation control” and “Default mitigations”; IBM Research on [POWER8](https://research.ibm.com/publications/transactional-memory-support-in-the-ibm-power8-processor) and [zEnterprise EC12](https://research.ibm.com/publications/the-scalability-of-disjoint-data-structures-on-a-new-hardware-transactional-memory-system).
 
-[^87]: [FP-RISC project page](../projects/fprisc.md), "Design".
+[^87]: [FP-RISC repository README](https://github.com/hyperswine/fprisc/blob/main/README.md), native AOT and raw-ABI sections; [v1.0 ARC amendment](https://github.com/hyperswine/fprisc/blob/main/docs/2026-11-25-V1-ARC-AMENDMENT.md), §§0–2.
 
-[^88]: [Infera project page](../projects/infera.md), summary.
+[^88]: [Infera repository README](https://github.com/hyperswine/NeoProlog/blob/main/README.md#L169-L266), declaration modes, tabling eligibility and effect checking.
 
 [^89]: [QOS project page](../projects/qos.md), "An honest isolation model".
 
@@ -495,7 +495,7 @@ So the one widely shipped HTM is now off by default on many machines. In practic
 57. <a id="ref-cejtin2000"></a>Henry Cejtin, Suresh Jagannathan and Stephen Weeks. "Flow-Directed Closure Conversion for Typed Languages." <em>ESOP 2000</em>, LNCS 1782, 2000, pp. 56–71. DOI: <a href="https://doi.org/10.1007/3-540-46425-5_4">10.1007/3-540-46425-5_4</a>. PDF: <a href="https://ilyasergey.net/YSC4230-static/_static/papers/cc.pdf">ilyasergey.net</a>
 58. <a id="ref-ullrich2019"></a>Sebastian Ullrich and Leonardo de Moura. "Counting Immutable Beans: Reference Counting Optimized for Purely Functional Programming." <em>IFL '19</em>, 2019. DOI: <a href="https://doi.org/10.1145/3412932.3412935">10.1145/3412932.3412935</a>. PDF: <a href="https://pp.ipd.kit.edu/uploads/publikationen/ullrich19counting.pdf">kit.edu</a>
 59. <a id="ref-reinking2021"></a>Alex Reinking, Ningning Xie, Leonardo de Moura and Daan Leijen. "Perceus: Garbage Free Reference Counting with Reuse." <em>PLDI '21</em>, 2021, pp. 96–111. DOI: <a href="https://doi.org/10.1145/3453483.3454032">10.1145/3453483.3454032</a>. PDF: <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2021/06/perceus-pldi21.pdf">microsoft.com</a>
-60. <a id="ref-lorenzen2023"></a>Anton Lorenzen, Daan Leijen and Wouter Swierstra. "FP²: Fully in-Place Functional Programming." <em>Proceedings of the ACM on Programming Languages</em> 7(ICFP), 2023, pp. 275–304. DOI: <a href="https://doi.org/10.1145/3607840">10.1145/3607840</a>. PDF: <a href="https://webspace.science.uu.nl/~swier004/publications/2023-icfp.pdf">uu.nl</a>
+60. <a id="ref-lorenzen2023"></a>Anton Lorenzen, Daan Leijen and Wouter Swierstra. "FP²: Fully in-Place Functional Programming." <em>Proceedings of the ACM on Programming Languages</em> 7(ICFP), 2023, Article 198, 30 pp. DOI: <a href="https://doi.org/10.1145/3607840">10.1145/3607840</a>. PDF: <a href="https://webspace.science.uu.nl/~swier004/publications/2023-icfp.pdf">uu.nl</a>
 61. <a id="ref-choi1999"></a>Jong-Deok Choi, Manish Gupta, Mauricio Serrano, Vugranam C. Sreedhar and Sam Midkiff. "Escape Analysis for Java." <em>OOPSLA '99</em>, 1999. DOI: <a href="https://doi.org/10.1145/320384.320386">10.1145/320384.320386</a>. PDF: <a href="https://faculty.cc.gatech.edu/~harrold/6340/cs6340_fall2009/Readings/choi99escape.pdf">gatech.edu</a>
 62. <a id="ref-clinger1998"></a>William D. Clinger. "Proper Tail Recursion and Space Efficiency." <em>PLDI '98</em>, 1998, pp. 174–185. DOI: <a href="https://doi.org/10.1145/277650.277719">10.1145/277650.277719</a>. PDF: <a href="https://www.cs.tufts.edu/~nr/cs257/archive/will-clinger/proper-tail-space.pdf">tufts.edu</a>
 63. <a id="ref-bernstein2014"></a>Philip A. Bernstein, Sergey Bykov, Alan Geller, Gabriel Kliot and Jorgen Thelin. "Orleans: Distributed Virtual Actors for Programmability and Scalability." Technical report MSR-TR-2014-41, Microsoft Research, 2014. PDF: <a href="https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/Orleans-MSR-TR-2014-41.pdf">microsoft.com</a>
